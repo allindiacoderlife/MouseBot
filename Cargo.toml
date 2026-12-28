@@ -4,6 +4,7 @@ members = [
     "crates/mousebot-app",
     "crates/mousebot-core",
     "crates/mousebot-agent",
+    "crates/mousebot-uia",
 ]
 
 [workspace.package]
