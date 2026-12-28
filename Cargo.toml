@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/mousebot-core",
+    "crates/mousebot-agent",
 ]
 
 [workspace.package]
