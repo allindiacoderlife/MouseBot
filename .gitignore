@@ -1,0 +1,14 @@
+docs/
+
+# Build artifacts
+artifacts/
+target/
+
+# Generated / local files
+**/*.rs.bk
+*.pdb
+*.log
+.DS_Store
+Thumbs.db
+.env
+config.local.json

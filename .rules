@@ -1,0 +1,5 @@
+# Terminal & Shell Rules
+- The terminal environment is Git Bash on Windows (POSIX bash), NOT PowerShell.
+- NEVER use PowerShell cmdlets (`Get-ChildItem`, `Find-ChildItem`, `ForEach-Object`, `$_`).
+- To list files, use `find . -type f` or Zed's built-in file listing tools.
+- Use standard bash syntax (`ls`, `grep`, `cat`, `find`) for all shell commands.
