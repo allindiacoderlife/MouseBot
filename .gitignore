@@ -12,3 +12,4 @@ target/
 Thumbs.db
 .env
 config.local.json
+work.md

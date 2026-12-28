@@ -53,7 +53,6 @@ Project memory for the GitHub deployment setup. Update this as the deployment ma
 - `cargo clippy --workspace --locked -- -D warnings` → clean
 - `cargo run -p mousebot-app -- version` → works
 - `cargo run -p mousebot-app -- run '\[{...}\]'` → works
-- `cargo run -p mousebot-app -- run '\[{...}\]' --config /tmp/config-test.json` → loads + validates config
 - `cargo run -p mousebot-app -- run '\[{...}\]'` with consequential action → exits 1 (guard refuses)
 - `cargo run -q -p mousebot-app -- run 'not json at all'` → exits 2
 

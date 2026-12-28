@@ -5,7 +5,6 @@
 - Use standard bash syntax (`ls`, `grep`, `cat`, `find`) for all shell commands.
 
 # Command Loop Prevention
-- Use PowerShell on Windows (valid cmdlets only, e.g., `Get-ChildItem`, never `Find-ChildItem`).
 - Maintain a single `work.md` file in the project root as your command log.
 - Before running ANY terminal command:
   1. Read `work.md` to see what you already tried.
@@ -13,3 +12,12 @@
   3. After running a command, append one line to `work.md`:
      `- [PASS/FAIL] <command> -> <short reason>`
 - If a command fails twice with a similar error, STOP running terminal commands, explain the error to the user, and propose a different approach.
+
+# Anti-Loop Rules (added after repeated loop incidents)
+- NEVER run the same command twice in a row. If a command succeeds, move to the next step. If it fails, log it and change approach.
+- NEVER run a command whose output you already know. If you've seen the output, do not re-run it.
+- NEVER run filler commands (e.g., `echo "taking stock"`, `cat` a file you already read) just to "check" state. Only run commands that produce NEW information or advance the task.
+- After EVERY command, ask yourself: "Did this advance the task?" If no, stop and do something else.
+- If you notice yourself about to run a command you've already run, STOP. That is a loop. Break it by doing a different action or asking the user.
+- Prefer file tools (`read_file`, `write_file`, `edit_file`, `grep`, `find_path`) over terminal commands for reading/writing files. Use terminal only for build/test/run commands.
+- Keep `work.md` updated with every command run and its result, so the log is the single source of truth for what has been tried.
