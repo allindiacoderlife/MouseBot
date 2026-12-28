@@ -3,3 +3,13 @@
 - NEVER use PowerShell cmdlets (`Get-ChildItem`, `Find-ChildItem`, `ForEach-Object`, `$_`).
 - To list files, use `find . -type f` or Zed's built-in file listing tools.
 - Use standard bash syntax (`ls`, `grep`, `cat`, `find`) for all shell commands.
+
+# Command Loop Prevention
+- Use PowerShell on Windows (valid cmdlets only, e.g., `Get-ChildItem`, never `Find-ChildItem`).
+- Maintain a single `work.md` file in the project root as your command log.
+- Before running ANY terminal command:
+  1. Read `work.md` to see what you already tried.
+  2. Never run a command that already failed in `work.md`.
+  3. After running a command, append one line to `work.md`:
+     `- [PASS/FAIL] <command> -> <short reason>`
+- If a command fails twice with a similar error, STOP running terminal commands, explain the error to the user, and propose a different approach.

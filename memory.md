@@ -6,7 +6,7 @@ Project memory for the GitHub deployment setup. Update this as the deployment ma
 
 | Field | Value |
 |-------|-------|
-| Project | MouseBot (`mousebot-core` + `mousebot-agent` crates) |
+| Project | MouseBot (`mousebot-core` + `mousebot-agent` + `mousebot-app` crates) |
 | Repository | `allindiacoderlife/MouseBot` |
 | Local root | `D:\PROGRAMMING\RUST\MouseBot` |
 | License | MIT |
@@ -15,12 +15,16 @@ Project memory for the GitHub deployment setup. Update this as the deployment ma
 
 ## Status (as of 2026-12-28)
 
-- **Git repository: NOT initialized.** `git init` was never run. No commits, no remote. (A temporary `git init` was created during the setup audit and then removed — the directory is as-found.)
-- **GitHub repository: NOT created.** `gh api repos/allindiacoderlife/MouseBot` → 404. The `repository` field in `Cargo.toml` points at a repo that does not exist yet.
-- **CI workflow: written** at `.github/workflows/ci.yml` (fmt → clippy → build → doc check → test), but has **never executed** because there is no remote/repo.
+- **Git repository: initialized.** 3 commits on `main`:
+  - `15d9972` — init: project setup
+  - `ec8dd94` — add mousebot-agent crate and update docs
+  - `81524ff` — add mousebot-agent crate with action, backend, executor, and plan modules
+- **Remote:** `origin` → `https://github.com/allindiacoderlife/MouseBot.git`
+- **GitHub repository:** created and pushable (pushed 2 commits after the audit, but still behind local `main` by 2).
+- **CI workflow: written** at `.github/workflows/ci.yml` (fmt → clippy → build → test), **NOT** including a docs-check step (dropped along the way — needs re-adding).
 - **Releases / packaging: NOT set up.** No release workflow.
 
-## Crates (Step 1 — done, tested)
+## Crates (done and tested)
 
 ### `mousebot-core`
 - `VERSION`, `PRODUCT_NAME`, `TAGLINE` constants
@@ -36,14 +40,22 @@ Project memory for the GitHub deployment setup. Update this as the deployment ma
 - `executor::execute_plan` — fail-fast deterministic runner with `SafetyPolicy` (refuse consequential actions, step limit) and a `ExecutionReport` summary
 - `smoke` binary — headless CLI: parse a plan and run it against the mock backend
 
+### `mousebot-app` (new)
+- `mousebot` CLI binary (`src/main.rs`)
+- Subcommands: `run <plan-json> [--config <path>]`, `version`
+- Headless sandbox runner: parses a plan, loads + validates a `Config`, executes against the mock backend, prints a report
+- Exits 2 on parse/usage/config errors, 1 on guard/action failures, 0 on success
+
 ## Local verification (passed locally, 2026-12-28)
 
-- `cargo build --workspace --locked` → Finished
-- `cargo test --workspace --locked` → 26 passed, 0 failed
+- `cargo test --workspace --locked` → **35 passed**, 0 failed
 - `cargo fmt --all -- --check` → clean
 - `cargo clippy --workspace --locked -- -D warnings` → clean
-- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps` → clean
-- `cargo run -q -p mousebot-agent --bin smoke -- '[...]'` → parses, executes, reports correctly
+- `cargo run -p mousebot-app -- version` → works
+- `cargo run -p mousebot-app -- run '\[{...}\]'` → works
+- `cargo run -p mousebot-app -- run '\[{...}\]' --config /tmp/config-test.json` → loads + validates config
+- `cargo run -p mousebot-app -- run '\[{...}\]'` with consequential action → exits 1 (guard refuses)
+- `cargo run -q -p mousebot-app -- run 'not json at all'` → exits 2
 
 ## Files changed in the setup pass
 
@@ -61,16 +73,17 @@ Rewritten from a bare build+test to:
 4. `cargo fmt --all -- --check`
 5. `cargo clippy --workspace --locked -- -D warnings`
 6. `cargo build --workspace --locked`
-7. `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps`
-8. `cargo test --workspace --locked`
+7. `cargo test --workspace --locked`
+
+NOTE: A docs-check step (`cargo doc` with `RUSTDOCFLAGS="-D warnings"`) was added during the session but was NOT preserved in the committed file — needs re-adding.
 
 Preserved: `permissions: contents: read`, `concurrency` group with cancel-in-progress, `persist-credentials: false`, triggers on push/PR to `main`, `workflow_dispatch`.
 
 ## Known gaps / what's still needed (blocked on you)
 
-1. **Initialize + commit the repo.** `git init && git add -A && git commit` — needs your review before anything is pushed.
-2. **Create the GitHub repo.** `gh repo create allindiacoderlife/MouseBot ...` — decided visibility (public/private) first.
-3. **Wire the remote** and push.
+1. **Commit the untracked work.** `crates/mousebot-app/`, modified `Cargo.toml`, `Cargo.lock`, `crates/mousebot-core/Cargo.toml`, `crates/mousebot-core/src/lib.rs` are in the working tree. User said they commit manually.
+2. **Push to origin.** `main` is 2 commits ahead of `origin/main`.
+3. **Re-add docs-check step** to the CI workflow (fmt → clippy → build → doc check → test).
 4. **Verify the CI run** actually triggers and passes on the GitHub repo.
 5. **Optional:** a release workflow (`release.yml`) to build `--release` and attach artifacts / GitHub Releases.
 6. **Optional:** add a coverage step once the crate surface grows.
@@ -91,7 +104,7 @@ Step 3 — desktop control (needs a live Windows desktop; do NOT pretend this is
 cargo fmt --all -- --check
 cargo clippy --workspace --locked -- -D warnings
 cargo build --workspace --locked
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
 cargo test --workspace --locked
-cargo run -q -p mousebot-agent --bin smoke -- '[{"kind":"click","target":"Submit"},{"kind":"done"}]'
+cargo run -q -p mousebot-app -- version
+cargo run -q -p mousebot-app -- run '[{"kind":"click","target":"Submit"},{"kind":"done"}]'
 ```

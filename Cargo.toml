@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/mousebot-app",
     "crates/mousebot-core",
     "crates/mousebot-agent",
 ]
