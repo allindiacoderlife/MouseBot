@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 mousebot-core = { path = "../mousebot-core" }
 mousebot-cursor = { path = "../mousebot-cursor" }
+mousebot-providers = { path = "../mousebot-providers" }
 mousebot-uia = { path = "../mousebot-uia" }
 anyhow.workspace = true
 serde.workspace = true

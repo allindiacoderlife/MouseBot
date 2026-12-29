@@ -576,6 +576,7 @@ dependencies = [
  "anyhow",
  "mousebot-core",
  "mousebot-cursor",
+ "mousebot-providers",
  "mousebot-uia",
  "serde",
  "serde_json",

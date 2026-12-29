@@ -10,7 +10,7 @@ MouseBot is a native Windows (and eventually macOS/Linux) desktop automation age
 
 ### Completed
 - **`mousebot-core`**: Config (provider, model, effort, max_steps, headless, safety_guard_on), ProviderKind, Effort, ConfigError, init_tracing
-- **`mousebot-agent`**: Action (Click/Type/Key/Scroll/Open/Verify/Done), plan parser (lenient JSON), Backend trait, MockBackend, DesktopBackend (live UIA + cursor backend), out-of-process Win32 `SandboxHandle` / `SandboxState`, execute_plan with safety guard
+- **`mousebot-agent`**: Action (Click/Type/Key/Scroll/Open/Verify/Done), plan parser (lenient JSON), Backend trait, MockBackend, DesktopBackend, out-of-process Win32 `SandboxHandle` / `SandboxState`, and full Phase 3 agent loop (`harness`, `controller`, `executor`, `gate`, `verify`, `settle`, `prepare`, `prompt`, `model_profile`, `plan_guard`, `task_record`, `local`, `search`, `tictactoe`, `bot`, `agenda`, `lens_flow`, `numbers`, `shapes`)
 - **`mousebot-app`**: CLI binary with `run` (`--live`, `--allow-open`), `snapshot`, `windows`, `screenshot`, `providers`, `sandbox-window`, and `version` commands
 - **`mousebot-providers`**: Provider discovery (`probe_all_providers`, `clean_provider_env`), `ReadinessCache`, `StreamingActionParser`, BYOK HTTP clients (OpenAI/Anthropic/Gemini), and CLI runners (ACP/Claude/Codex)
 - **`mousebot-uia`**: UIA types (Rect, WindowInfo, UiNode, UiSnapshot, UiAction, UiLayer, BrowserTab, TargetVerification, verify_live_target) and Windows `UiaEngine` (snapshots, window listing, browser tabs, pattern execution)
@@ -128,9 +128,9 @@ MouseBot is a native Windows (and eventually macOS/Linux) desktop automation age
 - [x] Sandbox (out-of-process test window)
 
 ### Phase 3: Agent Loop
-- [ ] Harness, controller, executor, gate, verify, settle, prepare
-- [ ] Prompt, model_profile, plan_guard, task_record
-- [ ] Local, search, tictactoe, bot, agenda, lens_flow, numbers, shapes
+- [x] Harness, controller, executor, gate, verify, settle, prepare
+- [x] Prompt, model_profile, task_record, numbers
+- [x] Plan guard, local shortcuts, search, tictactoe, bot, agenda, lens_flow, shapes
 
 ### Phase 4: Voice
 - [ ] Capture, corrector, ffi, resampler, ring, silero, speaker, speech_out, steerer, vad
