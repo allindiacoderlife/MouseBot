@@ -13,8 +13,11 @@ path = "src/main.rs"
 [dependencies]
 mousebot-core = { path = "../mousebot-core" }
 mousebot-agent = { path = "../mousebot-agent" }
+mousebot-cursor = { path = "../mousebot-cursor" }
+mousebot-uia = { path = "../mousebot-uia" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

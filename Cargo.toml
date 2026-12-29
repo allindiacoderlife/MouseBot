@@ -5,6 +5,7 @@ members = [
     "crates/mousebot-core",
     "crates/mousebot-agent",
     "crates/mousebot-uia",
+    "crates/mousebot-cursor",
 ]
 
 [workspace.package]
@@ -22,6 +23,8 @@ serde_json = "1.0"
 tokio = { version = "1.43", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [profile.release]
 opt-level = 3

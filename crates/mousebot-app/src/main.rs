@@ -1,16 +1,17 @@
 //! MouseBot CLI entry point.
 //!
-//! This binary turns the agent core (plan parsing, deterministic execution,
-//! safety guard) into a runnable headless runner. The real desktop backend
-//! (Windows UIA, providers) is intentionally not wired in yet — that is the
-//! next step, and it will replace the sandbox backend with a real one.
+//! Supports running plans against either the headless `MockBackend` (default)
+//! or the live Windows `DesktopBackend` (`--live`), as well as inspecting live
+//! desktop windows, UIA accessibility trees, and screenshots.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
 
 use mousebot_agent::executor::{SafetyPolicy, execute_plan};
-use mousebot_agent::{MockBackend, parse_and_count};
+use mousebot_agent::{DesktopBackend, MockBackend, parse_and_count};
 use mousebot_core::{Config, init_tracing};
+use mousebot_cursor::{ScreenResolution, ScreenshotScope, capture_screenshot, capture_snippet};
+use mousebot_uia::UiaEngine;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -33,6 +34,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "run" => run(&args[2..]),
+        "snapshot" => cmd_snapshot(&args[2..]),
+        "windows" => cmd_windows(&args[2..]),
+        "screenshot" => cmd_screenshot(&args[2..]),
         other => {
             eprintln!("unknown command: {other}");
             eprintln!();
@@ -46,24 +50,25 @@ fn print_usage() {
     println!("mousebot {VERSION} — ultra-fast pure-Rust desktop automation agent");
     println!();
     println!("USAGE:");
-    println!("  mousebot run <plan-json> [--config <path>]");
+    println!("  mousebot run <plan-json> [--config <path>] [--live] [--allow-open]");
+    println!("  mousebot snapshot [--max-nodes <n>] [--json]");
+    println!("  mousebot windows [--json]");
+    println!("  mousebot screenshot [--scope window|screen] [--res 96p..720p] [--out <path>]");
     println!("  mousebot version");
     println!();
     println!("COMMANDS:");
-    println!("  run      Parse and execute a plan against the sandbox backend");
-    println!("  version  Print the MouseBot version");
-    println!();
-    println!("OPTIONS (for 'run'):");
-    println!("  --config <path>  Load a Config from this JSON file (validated before running)");
-    println!();
-    println!("PLAN JSON:");
-    println!("  A JSON array, an envelope {{\"actions\": [...]}}, or a single action object.");
-    println!("  Example: [{{\"kind\":\"click\",\"target\":\"Submit\"}},{{\"kind\":\"done\"}}]");
+    println!("  run         Parse and execute a plan (sandboxed MockBackend by default)");
+    println!("  snapshot    Capture the foreground window's UIA accessibility tree");
+    println!("  windows     List visible top-level windows");
+    println!("  screenshot  Capture a scaled JPEG screenshot of the foreground window or screen");
+    println!("  version     Print the MouseBot version");
 }
 
 fn run(args: &[String]) -> ExitCode {
     let mut plan_text: Option<String> = None;
     let mut config_path: Option<String> = None;
+    let mut live = false;
+    let mut allow_open = false;
 
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -76,6 +81,8 @@ fn run(args: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             }
+            "--live" => live = true,
+            "--allow-open" => allow_open = true,
             "--help" | "-h" => {
                 print_usage();
                 return ExitCode::SUCCESS;
@@ -128,21 +135,32 @@ fn run(args: &[String]) -> ExitCode {
     };
 
     println!(
-        "config: provider={:?} model={:?} effort={:?} headless={}",
-        config.provider, config.model, config.effort, config.headless
+        "config: provider={:?} model={:?} effort={:?} headless={} live={}",
+        config.provider, config.model, config.effort, config.headless, live
     );
     println!("parsed {count} action(s):");
     for (i, action) in plan.iter().enumerate() {
         println!("  #{i}  {}", action.label());
     }
 
-    let backend = MockBackend::new();
     let policy = SafetyPolicy {
         max_steps: config.max_steps as usize,
-        ..SafetyPolicy::default()
+        refuse_consequential: !allow_open && config.safety_guard_on,
     };
 
-    match execute_plan(&plan, &backend, &policy) {
+    let exec_result = if live {
+        match DesktopBackend::new() {
+            Ok(b) => execute_plan(&plan, &b, &policy),
+            Err(err) => {
+                eprintln!("desktop backend init error: {err}");
+                return ExitCode::from(1);
+            }
+        }
+    } else {
+        execute_plan(&plan, &MockBackend::new(), &policy)
+    };
+
+    match exec_result {
         Ok(report) => {
             println!();
             println!("result: {}", report.summary);
@@ -158,6 +176,201 @@ fn run(args: &[String]) -> ExitCode {
             eprintln!();
             eprintln!("result: {err}");
             ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_snapshot(args: &[String]) -> ExitCode {
+    let mut max_nodes: usize = 64;
+    let mut as_json = false;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--max-nodes" => {
+                let Some(v) = iter.next().and_then(|s| s.parse::<usize>().ok()) else {
+                    eprintln!("error: --max-nodes requires a positive integer");
+                    return ExitCode::from(2);
+                };
+                max_nodes = v;
+            }
+            "--json" => as_json = true,
+            other => {
+                eprintln!("error: unexpected argument: {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(err) => {
+            eprintln!("runtime error: {err}");
+            return ExitCode::from(1);
+        }
+    };
+
+    let uia = match UiaEngine::start() {
+        Ok(u) => u,
+        Err(err) => {
+            eprintln!("UIA init error: {err}");
+            return ExitCode::from(1);
+        }
+    };
+
+    match rt.block_on(uia.snapshot_foreground(max_nodes)) {
+        Ok(snap) => {
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&snap).unwrap_or_default()
+                );
+            } else {
+                println!(
+                    "window: \"{}\" ({}) [{}x{}]",
+                    snap.window.title,
+                    snap.window.process_name,
+                    snap.window.rect.width(),
+                    snap.window.rect.height()
+                );
+                println!("nodes ({}):", snap.nodes.len());
+                for node in &snap.nodes {
+                    let (cx, cy) = node.rect.center();
+                    println!(
+                        "  [{}] {:10} \"{}\" @ ({}, {})",
+                        node.id, node.role, node.name, cx, cy
+                    );
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("snapshot error: {err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_windows(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(err) => {
+            eprintln!("runtime error: {err}");
+            return ExitCode::from(1);
+        }
+    };
+    let uia = match UiaEngine::start() {
+        Ok(u) => u,
+        Err(err) => {
+            eprintln!("UIA init error: {err}");
+            return ExitCode::from(1);
+        }
+    };
+    match rt.block_on(uia.list_windows()) {
+        Ok(wins) => {
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&wins).unwrap_or_default()
+                );
+            } else {
+                for w in &wins {
+                    let fg = if w.is_foreground { "*" } else { " " };
+                    println!("{fg} [0x{:x}] {} — \"{}\"", w.hwnd, w.process_name, w.title);
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("windows error: {err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_screenshot(args: &[String]) -> ExitCode {
+    let mut scope = ScreenshotScope::Window;
+    let mut res = ScreenResolution::P360;
+    let mut out_path: Option<String> = None;
+
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--scope" => {
+                let Some(s) = iter.next() else {
+                    eprintln!("error: --scope requires 'window' or 'screen'");
+                    return ExitCode::from(2);
+                };
+                scope = match s.to_ascii_lowercase().as_str() {
+                    "screen" => ScreenshotScope::Screen,
+                    "window" => ScreenshotScope::Window,
+                    _ => {
+                        eprintln!("error: --scope must be 'window' or 'screen'");
+                        return ExitCode::from(2);
+                    }
+                };
+            }
+            "--res" => {
+                let Some(r) = iter.next() else {
+                    eprintln!("error: --res requires a resolution (e.g. 360p, 720p)");
+                    return ExitCode::from(2);
+                };
+                res = ScreenResolution::from_str_loose(r);
+            }
+            "--out" => {
+                let Some(p) = iter.next() else {
+                    eprintln!("error: --out requires a file path");
+                    return ExitCode::from(2);
+                };
+                out_path = Some(p.clone());
+            }
+            other => {
+                eprintln!("error: unexpected argument: {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    if let Some(path) = out_path.as_deref() {
+        match capture_snippet(None, None, 0, res, false, Some(path)) {
+            Ok(snip) => {
+                println!(
+                    "saved {} ({}x{}, {} bytes base64) to {}",
+                    snip.mime_type,
+                    snip.width,
+                    snip.height,
+                    snip.base64_data.len(),
+                    path
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("screenshot error: {err}");
+                ExitCode::from(1)
+            }
+        }
+    } else {
+        match capture_screenshot(scope, res) {
+            Ok(shot) => {
+                println!(
+                    "captured {} ({}x{}, {} bytes base64)",
+                    shot.mime_type,
+                    shot.width,
+                    shot.height,
+                    shot.base64_data.len()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("screenshot error: {err}");
+                ExitCode::from(1)
+            }
         }
     }
 }

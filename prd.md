@@ -10,18 +10,19 @@ MouseBot is a native Windows (and eventually macOS/Linux) desktop automation age
 
 ### Completed
 - **`mousebot-core`**: Config (provider, model, effort, max_steps, headless, safety_guard_on), ProviderKind, Effort, ConfigError, init_tracing
-- **`mousebot-agent`**: Action (Click/Type/Key/Scroll/Open/Verify/Done), plan parser (lenient JSON), Backend trait, MockBackend, execute_plan with safety guard (refuse consequential actions, step limit)
-- **`mousebot-app`**: CLI binary with `run` and `version` commands, headless sandbox runner
-- **`mousebot-uia`**: UIA types (Rect, WindowInfo, UiNode, UiSnapshot, UiAction, UiLayer, BrowserTab, TargetVerification, verify_live_target)
+- **`mousebot-agent`**: Action (Click/Type/Key/Scroll/Open/Verify/Done), plan parser (lenient JSON), Backend trait, MockBackend, DesktopBackend (live UIA + cursor backend), execute_plan with safety guard (refuse consequential actions, step limit)
+- **`mousebot-app`**: CLI binary with `run` (`--live`, `--allow-open`), `snapshot`, `windows`, `screenshot`, and `version` commands
+- **`mousebot-uia`**: UIA types (Rect, WindowInfo, UiNode, UiSnapshot, UiAction, UiLayer, BrowserTab, TargetVerification, verify_live_target) and Windows `UiaEngine` (snapshots, window listing, browser tabs, pattern execution)
+- **`mousebot-cursor`**: Win32 `SendInput` mouse/keyboard input and GDI screenshot/snippet capture (`capture_raw_bgra_frame`, `capture_screenshot`, `capture_snippet`)
 
 ### Not Started
-- UIA engine (Windows UI Automation extraction) — types done, engine/watcher/helper/chromium/ax pending
-- Cursor/input (mouse, keyboard, screenshots)
+- UIA watcher / out-of-process helper / Chromium wake-up / macOS AX
+- Cursor clipboard, app catalog, Set-of-Mark, overlay, CV watch
 - Providers (ACP, BYOK, Claude, Codex, etc.)
 - Voice (capture, STT, VAD, steering)
 - UI (notch, companion app, tray, hotkey)
 - Sandbox (out-of-process test window)
-- Agent loop (harness, controller, executor, gate, verify, settle, prepare, prompt, model_profile, plan_guard, task_record, local, search, tictactoe, bot, agenda, lens_flow, numbers, shapes)
+- Full agent loop (harness, controller, gate, settle, prepare, prompt, model_profile, plan_guard, task_record, local, search, tictactoe, bot, agenda, lens_flow, numbers, shapes)
 
 ## Architecture (based on reference)
 
@@ -121,8 +122,9 @@ MouseBot is a native Windows (and eventually macOS/Linux) desktop automation age
 
 ### Phase 2: Desktop Control
 - [x] UIA types (Rect, WindowInfo, UiNode, UiSnapshot, UiAction, UiLayer, BrowserTab, TargetVerification, verify_live_target)
-- [ ] UIA engine (Windows UI Automation extraction)
-- [ ] Cursor/input (mouse, keyboard, screenshots)
+- [x] UIA engine (Windows UI Automation extraction)
+- [x] Cursor/input (mouse, keyboard, GDI screenshots)
+- [x] Live `DesktopBackend` + CLI `run --live`, `snapshot`, `windows`, `screenshot`
 - [ ] Providers (ACP, BYOK, Claude, Codex, etc.)
 - [ ] Sandbox (out-of-process test window)
 

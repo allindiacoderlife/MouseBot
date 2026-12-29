@@ -8,10 +8,12 @@
 
 pub mod action;
 pub mod backend;
+pub mod desktop;
 pub mod executor;
 pub mod plan;
 
 pub use action::Action;
 pub use backend::{Backend, BackendError, MockBackend};
+pub use desktop::DesktopBackend;
 pub use executor::{ExecutionReport, ExecutorError, SafetyPolicy, execute_plan};
 pub use plan::{PlanError, parse_and_count, parse_plan};
