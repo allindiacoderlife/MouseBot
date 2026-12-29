@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 mousebot-core = { path = "../mousebot-core" }
+tinyasr = { path = "../../vendor/tinyasr" }
 anyhow.workspace = true
 cpal.workspace = true
 libloading.workspace = true
