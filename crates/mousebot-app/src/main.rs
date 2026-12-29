@@ -8,9 +8,10 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use mousebot_agent::executor::{SafetyPolicy, execute_plan};
-use mousebot_agent::{DesktopBackend, MockBackend, parse_and_count};
+use mousebot_agent::{DesktopBackend, MockBackend, parse_and_count, run_sandbox_window_process};
 use mousebot_core::{Config, init_tracing};
 use mousebot_cursor::{ScreenResolution, ScreenshotScope, capture_screenshot, capture_snippet};
+use mousebot_providers::{ByokConfig, probe_all_providers};
 use mousebot_uia::UiaEngine;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -37,6 +38,8 @@ fn main() -> ExitCode {
         "snapshot" => cmd_snapshot(&args[2..]),
         "windows" => cmd_windows(&args[2..]),
         "screenshot" => cmd_screenshot(&args[2..]),
+        "providers" => cmd_providers(&args[2..]),
+        "sandbox-window" => cmd_sandbox_window(&args[2..]),
         other => {
             eprintln!("unknown command: {other}");
             eprintln!();
@@ -54,14 +57,20 @@ fn print_usage() {
     println!("  mousebot snapshot [--max-nodes <n>] [--json]");
     println!("  mousebot windows [--json]");
     println!("  mousebot screenshot [--scope window|screen] [--res 96p..720p] [--out <path>]");
+    println!("  mousebot providers [--json]");
+    println!("  mousebot sandbox-window --state-file <path>");
     println!("  mousebot version");
     println!();
     println!("COMMANDS:");
-    println!("  run         Parse and execute a plan (sandboxed MockBackend by default)");
-    println!("  snapshot    Capture the foreground window's UIA accessibility tree");
-    println!("  windows     List visible top-level windows");
-    println!("  screenshot  Capture a scaled JPEG screenshot of the foreground window or screen");
-    println!("  version     Print the MouseBot version");
+    println!("  run             Parse and execute a plan (sandboxed MockBackend by default)");
+    println!("  snapshot        Capture the foreground window's UIA accessibility tree");
+    println!("  windows         List visible top-level windows");
+    println!(
+        "  screenshot      Capture a scaled JPEG screenshot of the foreground window or screen"
+    );
+    println!("  providers       Probe installed CLI providers and BYOK API key configuration");
+    println!("  sandbox-window  Launch the out-of-process Win32 sandbox target window");
+    println!("  version         Print the MouseBot version");
 }
 
 fn run(args: &[String]) -> ExitCode {
@@ -371,6 +380,47 @@ fn cmd_screenshot(args: &[String]) -> ExitCode {
                 eprintln!("screenshot error: {err}");
                 ExitCode::from(1)
             }
+        }
+    }
+}
+
+fn cmd_providers(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    let statuses = probe_all_providers(&ByokConfig::default());
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&statuses).unwrap_or_default()
+        );
+    } else {
+        for s in &statuses {
+            let mark = if s.available { "+" } else { "-" };
+            println!("[{mark}] {:18} ({})", s.label, s.detail);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_sandbox_window(args: &[String]) -> ExitCode {
+    let mut state_file: Option<String> = None;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--state-file" {
+            state_file = iter.next().cloned();
+        } else {
+            eprintln!("error: unexpected argument: {arg}");
+            return ExitCode::from(2);
+        }
+    }
+    let Some(path) = state_file else {
+        eprintln!("error: --state-file <path> is required");
+        return ExitCode::from(2);
+    };
+    match run_sandbox_window_process(std::path::Path::new(&path)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("sandbox-window error: {err}");
+            ExitCode::from(1)
         }
     }
 }

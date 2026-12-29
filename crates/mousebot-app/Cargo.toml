@@ -14,6 +14,7 @@ path = "src/main.rs"
 mousebot-core = { path = "../mousebot-core" }
 mousebot-agent = { path = "../mousebot-agent" }
 mousebot-cursor = { path = "../mousebot-cursor" }
+mousebot-providers = { path = "../mousebot-providers" }
 mousebot-uia = { path = "../mousebot-uia" }
 serde.workspace = true
 serde_json.workspace = true

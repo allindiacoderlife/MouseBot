@@ -21,7 +21,7 @@ pub const TAGLINE: &str = "Ultra-fast pure-Rust desktop automation agent";
 /// Reasoning effort requested from the planner model.
 ///
 /// Kept deliberately small: most desktop control work starts at `Low`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
     #[default]

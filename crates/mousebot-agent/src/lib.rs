@@ -11,9 +11,11 @@ pub mod backend;
 pub mod desktop;
 pub mod executor;
 pub mod plan;
+pub mod sandbox;
 
 pub use action::Action;
 pub use backend::{Backend, BackendError, MockBackend};
 pub use desktop::DesktopBackend;
 pub use executor::{ExecutionReport, ExecutorError, SafetyPolicy, execute_plan};
 pub use plan::{PlanError, parse_and_count, parse_plan};
+pub use sandbox::{SandboxHandle, SandboxState, run_sandbox_window_process};
