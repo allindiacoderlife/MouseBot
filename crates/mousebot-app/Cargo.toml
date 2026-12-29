@@ -16,6 +16,7 @@ mousebot-agent = { path = "../mousebot-agent" }
 mousebot-cursor = { path = "../mousebot-cursor" }
 mousebot-providers = { path = "../mousebot-providers" }
 mousebot-uia = { path = "../mousebot-uia" }
+mousebot-voice = { path = "../mousebot-voice" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -11,15 +11,15 @@ MouseBot is a native Windows (and eventually macOS/Linux) desktop automation age
 ### Completed
 - **`mousebot-core`**: Config (provider, model, effort, max_steps, headless, safety_guard_on), ProviderKind, Effort, ConfigError, init_tracing
 - **`mousebot-agent`**: Action (Click/Type/Key/Scroll/Open/Verify/Done), plan parser (lenient JSON), Backend trait, MockBackend, DesktopBackend, out-of-process Win32 `SandboxHandle` / `SandboxState`, and full Phase 3 agent loop (`harness`, `controller`, `executor`, `gate`, `verify`, `settle`, `prepare`, `prompt`, `model_profile`, `plan_guard`, `task_record`, `local`, `search`, `tictactoe`, `bot`, `agenda`, `lens_flow`, `numbers`, `shapes`)
-- **`mousebot-app`**: CLI binary with `run` (`--live`, `--allow-open`), `snapshot`, `windows`, `screenshot`, `providers`, `sandbox-window`, and `version` commands
+- **`mousebot-app`**: CLI binary with `run` (`--live`, `--allow-open`), `snapshot`, `windows`, `screenshot`, `providers`, `voice`, `sandbox-window`, and `version` commands
 - **`mousebot-providers`**: Provider discovery (`probe_all_providers`, `clean_provider_env`), `ReadinessCache`, `StreamingActionParser`, BYOK HTTP clients (OpenAI/Anthropic/Gemini), and CLI runners (ACP/Claude/Codex)
 - **`mousebot-uia`**: UIA types (Rect, WindowInfo, UiNode, UiSnapshot, UiAction, UiLayer, BrowserTab, TargetVerification, verify_live_target) and Windows `UiaEngine` (snapshots, window listing, browser tabs, pattern execution)
 - **`mousebot-cursor`**: Win32 `SendInput` mouse/keyboard input and GDI screenshot/snippet capture (`capture_raw_bgra_frame`, `capture_screenshot`, `capture_snippet`)
+- **`mousebot-voice`**: WASAPI/`cpal` device discovery & probing, `Resampler16k`, `AudioRingBuffer`, `SimpleVad`, `SileroVad`, `ContextSpeechCorrector`, `IncrementalWordSteerer`, `SpeakerVerifier`, `SpeechFeedbackGuard`, `TranscribeEngine`
 
 ### Not Started
 - UIA watcher / out-of-process helper / Chromium wake-up / macOS AX
 - Cursor clipboard, app catalog, Set-of-Mark, overlay, CV watch
-- Voice (capture, STT, VAD, steering)
 - UI (notch, companion app, tray, hotkey)
 - Full agent loop (harness, controller, gate, settle, prepare, prompt, model_profile, plan_guard, task_record, local, search, tictactoe, bot, agenda, lens_flow, numbers, shapes)
 
@@ -133,7 +133,7 @@ MouseBot is a native Windows (and eventually macOS/Linux) desktop automation age
 - [x] Plan guard, local shortcuts, search, tictactoe, bot, agenda, lens_flow, shapes
 
 ### Phase 4: Voice
-- [ ] Capture, corrector, ffi, resampler, ring, silero, speaker, speech_out, steerer, vad
+- [x] Capture, corrector, ffi, resampler, ring, silero, speaker, speech_out, steerer, vad
 
 ### Phase 5: UI
 - [ ] Notch, companion app, tray, hotkey

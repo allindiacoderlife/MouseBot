@@ -13,6 +13,7 @@ use mousebot_core::{Config, init_tracing};
 use mousebot_cursor::{ScreenResolution, ScreenshotScope, capture_screenshot, capture_snippet};
 use mousebot_providers::{ByokConfig, probe_all_providers};
 use mousebot_uia::UiaEngine;
+use mousebot_voice::{list_input_devices, probe_microphone};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -39,6 +40,7 @@ fn main() -> ExitCode {
         "windows" => cmd_windows(&args[2..]),
         "screenshot" => cmd_screenshot(&args[2..]),
         "providers" => cmd_providers(&args[2..]),
+        "voice" => cmd_voice(&args[2..]),
         "sandbox-window" => cmd_sandbox_window(&args[2..]),
         other => {
             eprintln!("unknown command: {other}");
@@ -58,6 +60,7 @@ fn print_usage() {
     println!("  mousebot windows [--json]");
     println!("  mousebot screenshot [--scope window|screen] [--res 96p..720p] [--out <path>]");
     println!("  mousebot providers [--json]");
+    println!("  mousebot voice [--json]");
     println!("  mousebot sandbox-window --state-file <path>");
     println!("  mousebot version");
     println!();
@@ -396,6 +399,38 @@ fn cmd_providers(args: &[String]) -> ExitCode {
         for s in &statuses {
             let mark = if s.available { "+" } else { "-" };
             println!("[{mark}] {:18} ({})", s.label, s.detail);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_voice(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    let devices = list_input_devices();
+    let probe = probe_microphone(None).ok();
+    if as_json {
+        let payload = serde_json::json!({
+            "devices": devices,
+            "default_probe": probe.map(|(name, rate, ch)| serde_json::json!({
+                "name": name,
+                "sample_rate": rate,
+                "channels": ch,
+            })),
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).unwrap_or_default()
+        );
+    } else {
+        println!("input devices ({}):", devices.len());
+        for d in &devices {
+            println!("  - {d}");
+        }
+        match probe {
+            Some((name, rate, ch)) => {
+                println!("default mic: \"{name}\" ({rate} Hz, {ch} ch)");
+            }
+            None => println!("default mic: none detected"),
         }
     }
     ExitCode::SUCCESS
