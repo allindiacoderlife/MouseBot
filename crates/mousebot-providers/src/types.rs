@@ -1,142 +1,108 @@
-//! Shared types for AI provider discovery, readiness, and inference turns.
-
-use mousebot_core::{Effort, ProviderKind};
+use mousebot_core::{ProviderKind, ReasoningEffort};
 use serde::{Deserialize, Serialize};
 
-/// Transport/protocol family used by a provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProviderTransport {
-    /// Agent Client Protocol (`agy acp`, `opencode acp`, etc.).
-    Acp,
-    /// Claude Code `stream-json` subprocess.
-    ClaudeStream,
-    /// Codex `app-server` JSON-RPC subprocess.
-    CodexApp,
-    /// Generic CLI subprocess runner.
-    Cli,
-    /// Direct HTTP BYOK API.
-    ByokHttp,
-}
-
-/// Capabilities supported by a provider.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProviderCapabilities {
-    pub transport: ProviderTransport,
-    pub supports_images: bool,
-    pub supports_streaming: bool,
-    pub supports_effort: bool,
-}
-
-/// Returns static capabilities for a [`ProviderKind`].
-#[must_use]
-pub fn capabilities_for(kind: ProviderKind) -> ProviderCapabilities {
-    match kind {
-        ProviderKind::Antigravity | ProviderKind::OpenCode | ProviderKind::Kiro => {
-            ProviderCapabilities {
-                transport: ProviderTransport::Acp,
-                supports_images: true,
-                supports_streaming: true,
-                supports_effort: true,
-            }
-        }
-        ProviderKind::Claude => ProviderCapabilities {
-            transport: ProviderTransport::ClaudeStream,
-            supports_images: true,
-            supports_streaming: true,
-            supports_effort: true,
-        },
-        ProviderKind::Codex => ProviderCapabilities {
-            transport: ProviderTransport::CodexApp,
-            supports_images: true,
-            supports_streaming: true,
-            supports_effort: true,
-        },
-        ProviderKind::Cursor | ProviderKind::Grok | ProviderKind::Pi => ProviderCapabilities {
-            transport: ProviderTransport::Cli,
-            supports_images: false,
-            supports_streaming: true,
-            supports_effort: false,
-        },
-        ProviderKind::OpenAiCompatible | ProviderKind::Anthropic | ProviderKind::Gemini => {
-            ProviderCapabilities {
-                transport: ProviderTransport::ByokHttp,
-                supports_images: true,
-                supports_streaming: false,
-                supports_effort: true,
-            }
-        }
-    }
-}
-
-/// Model metadata returned by provider discovery.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelInfo {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// Reasoning effort levels supported by this specific model (e.g. ["low","medium","high","xhigh"]).
+    /// Empty means the model does not expose a separate reasoning effort selector.
+    #[serde(default)]
+    pub supported_efforts: Vec<String>,
 }
 
-/// Live availability status for a provider.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderStatus {
     pub kind: ProviderKind,
+    pub id: String,
     pub label: String,
-    pub available: bool,
-    pub executable: Option<String>,
-    pub detail: String,
-    pub capabilities: ProviderCapabilities,
+    pub short_label: String,
+    pub command: String,
+    pub executable_path: Option<String>,
+    pub installed: bool,
+    /// None for unsupported probes, timeouts and unrecognized CLI errors.
+    #[serde(default)]
+    pub signed_in: Option<bool>,
+    #[serde(skip)]
+    pub account_email: Option<String>,
+    pub login_command: String,
+    pub protocol: String,
+    pub supports_effort: bool,
+    pub effort_levels: Vec<String>,
+    pub supports_vision: bool,
+    pub models: Vec<ModelInfo>,
+    pub source: String,
 }
 
-/// Base64-encoded image attachment for multimodal turns.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ChatImage {
     pub mime_type: String,
     pub base64_data: String,
 }
 
-/// Input to a single planner turn.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct TurnRequest {
-    pub model: String,
-    pub effort: Effort,
     pub system_prompt: String,
-    pub user_prompt: String,
+    pub prompt: String,
     pub images: Vec<ChatImage>,
-}
-
-/// Output from a single planner turn.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TurnResponse {
-    pub text: String,
     pub model: String,
-    pub latency_ms: u64,
+    pub effort: ReasoningEffort,
+    /// True on step 1 of a task (starts a fresh session on warm ACP); false reuses the warm task session!
+    pub new_session: bool,
 }
 
-/// Configuration for direct BYOK HTTP providers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ByokConfig {
-    pub openai_base_url: String,
-    pub openai_api_key: String,
-    pub anthropic_base_url: String,
-    pub anthropic_api_key: String,
-    pub gemini_base_url: String,
-    pub gemini_api_key: String,
+#[derive(Debug, Clone)]
+pub enum TurnDelta {
+    Thought(String),
+    Text(String),
 }
 
-impl Default for ByokConfig {
-    fn default() -> Self {
-        Self {
-            openai_base_url: std::env::var("OPENAI_BASE_URL")
-                .unwrap_or_else(|_| "https://api.openai.com/v1".to_string()),
-            openai_api_key: std::env::var("OPENAI_API_KEY").unwrap_or_default(),
-            anthropic_base_url: std::env::var("ANTHROPIC_BASE_URL")
-                .unwrap_or_else(|_| "https://api.anthropic.com".to_string()),
-            anthropic_api_key: std::env::var("ANTHROPIC_API_KEY").unwrap_or_default(),
-            gemini_base_url: std::env::var("GEMINI_BASE_URL")
-                .unwrap_or_else(|_| "https://generativelanguage.googleapis.com/v1beta".to_string()),
-            gemini_api_key: std::env::var("GEMINI_API_KEY")
-                .or_else(|_| std::env::var("GOOGLE_API_KEY"))
-                .unwrap_or_default(),
+#[derive(Debug, Clone)]
+pub struct TurnResponse {
+    pub raw_text: String,
+    pub thoughts: String,
+    pub elapsed_ms: u64,
+}
+
+/// Capabilities advertised by a provider transport (DIVE2.md §3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderCapabilities {
+    /// Whether this provider reliably streams ordered text/action tokens incrementally.
+    pub supports_streaming_actions: bool,
+    /// Whether this provider can run background sidecar compaction without interrupting the main turn.
+    pub supports_sidecar_compaction: bool,
+    /// Whether the provider keeps a warm persistent process/HTTP pool across turns.
+    pub supports_persistent_session: bool,
+}
+
+impl ProviderCapabilities {
+    pub fn for_kind(kind: &ProviderKind) -> Self {
+        match kind {
+            ProviderKind::Antigravity
+            | ProviderKind::Cursor
+            | ProviderKind::Kiro
+            | ProviderKind::OpenCode => Self {
+                supports_streaming_actions: true,
+                supports_sidecar_compaction: true,
+                supports_persistent_session: true,
+            },
+            ProviderKind::Codex | ProviderKind::Claude => Self {
+                supports_streaming_actions: true,
+                supports_sidecar_compaction: false,
+                supports_persistent_session: true,
+            },
+            ProviderKind::OpenAiByok | ProviderKind::AnthropicByok | ProviderKind::GeminiByok => Self {
+                supports_streaming_actions: true,
+                supports_sidecar_compaction: true,
+                supports_persistent_session: true,
+            },
+            ProviderKind::Grok | ProviderKind::Pi => Self {
+                supports_streaming_actions: false,
+                supports_sidecar_compaction: false,
+                supports_persistent_session: false,
+            },
         }
     }
 }
