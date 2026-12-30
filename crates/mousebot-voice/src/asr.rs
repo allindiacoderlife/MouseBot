@@ -1,4 +1,4 @@
-//! Pure-Rust on-device streaming speech recognition backed by `tinyasr`.
+//! Pure-Rust on-device streaming speech recognition backed by `vendor/tinyasr`.
 
 use anyhow::{Result, anyhow};
 use std::path::Path;
@@ -62,11 +62,7 @@ impl<'a> TinyAsrSession<'a> {
 
     /// Flushes any remaining open words at the end of an utterance or recording.
     pub fn finish(mut self) -> Vec<AsrEvent> {
-        self.inner
-            .finish()
-            .into_iter()
-            .filter_map(map_event)
-            .collect()
+        self.inner.finish().into_iter().filter_map(map_event).collect()
     }
 }
 

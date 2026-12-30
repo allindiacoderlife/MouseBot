@@ -2,18 +2,16 @@
 name = "mousebot-voice"
 version.workspace = true
 edition.workspace = true
-authors.workspace = true
-license.workspace = true
-repository.workspace = true
 
 [dependencies]
-mousebot-core = { path = "../mousebot-core" }
-tinyasr = { path = "../../vendor/tinyasr" }
 anyhow.workspace = true
+mousebot-core.workspace = true
+tinyasr = { path = "../../vendor/tinyasr" }
 cpal.workspace = true
 libloading.workspace = true
+ort.workspace = true
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
