@@ -2,26 +2,33 @@
 name = "mousebot-cursor"
 version.workspace = true
 edition.workspace = true
-authors.workspace = true
-license.workspace = true
-repository.workspace = true
 
 [dependencies]
-mousebot-core = { path = "../mousebot-core" }
 anyhow.workspace = true
+arboard.workspace = true
+base64.workspace = true
+mousebot-core.workspace = true
+fontdue.workspace = true
+image.workspace = true
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
-tracing.workspace = true
+tiny-skia.workspace = true
 tokio.workspace = true
-base64.workspace = true
-image.workspace = true
+tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = [
-    "Win32_Foundation",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_Graphics_Gdi",
-    "Win32_System_Threading",
-] }
+windows.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+mousebot-uia.workspace = true
+dispatch2.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-application-services.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+objc2-quartz-core.workspace = true
+objc2-screen-capture-kit.workspace = true
