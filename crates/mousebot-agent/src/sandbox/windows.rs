@@ -1,49 +1,51 @@
-//! Win32 native sandbox window for out-of-process UIA and input testing.
-
 use super::SandboxState;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
+use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Arc;
+use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
-    GetMessageW, GetWindowTextW, HMENU, MSG, PostQuitMessage, RegisterClassW, SW_SHOWNORMAL,
-    SendMessageW, SetWindowTextW, ShowWindow, TranslateMessage, WM_COMMAND, WM_DESTROY, WNDCLASSW,
-    WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowTextW,
+    PostQuitMessage, RegisterClassW, SendMessageW, SetWindowTextW, ShowWindow, TranslateMessage,
+    BM_GETCHECK, CS_HREDRAW, CS_VREDRAW, HMENU, MSG, SW_SHOWNORMAL, WM_COMMAND, WM_DESTROY,
+    WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
-use windows::core::w;
 
 const ID_EDIT_QUERY: usize = 101;
 const ID_BTN_SUBMIT: usize = 102;
 const ID_CHK_TURBO: usize = 103;
 const ID_BTN_COUNTER: usize = 104;
+const ID_LBL_STATUS: usize = 105;
 
 const BS_AUTOCHECKBOX_U32: u32 = 0x0003;
 const ES_AUTOHSCROLL_U32: u32 = 0x0080;
 
-static SANDBOX_STATE: OnceLock<Mutex<SandboxState>> = OnceLock::new();
-static SANDBOX_CTRLS: OnceLock<Mutex<(isize, isize, isize)>> = OnceLock::new();
-static SANDBOX_STATE_FILE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+static SANDBOX_STATE: std::sync::OnceLock<Arc<Mutex<SandboxState>>> = std::sync::OnceLock::new();
+static SANDBOX_CTRLS: std::sync::OnceLock<Arc<Mutex<(isize, isize, isize)>>> =
+    std::sync::OnceLock::new();
+static SANDBOX_STATE_FILE: std::sync::OnceLock<Arc<Mutex<Option<PathBuf>>>> =
+    std::sync::OnceLock::new();
 
-fn shared_state() -> &'static Mutex<SandboxState> {
-    SANDBOX_STATE.get_or_init(|| Mutex::new(SandboxState::default()))
+fn shared_state() -> &'static Arc<Mutex<SandboxState>> {
+    SANDBOX_STATE.get_or_init(|| Arc::new(Mutex::new(SandboxState::default())))
 }
 
-fn shared_ctrls() -> &'static Mutex<(isize, isize, isize)> {
-    SANDBOX_CTRLS.get_or_init(|| Mutex::new((0, 0, 0)))
+fn shared_ctrls() -> &'static Arc<Mutex<(isize, isize, isize)>> {
+    SANDBOX_CTRLS.get_or_init(|| Arc::new(Mutex::new((0, 0, 0))))
 }
 
-fn shared_state_file() -> &'static Mutex<Option<PathBuf>> {
-    SANDBOX_STATE_FILE.get_or_init(|| Mutex::new(None))
+fn shared_state_file() -> &'static Arc<Mutex<Option<PathBuf>>> {
+    SANDBOX_STATE_FILE.get_or_init(|| Arc::new(Mutex::new(None)))
 }
 
 /// Entry point invoked by `mousebot sandbox-window --state-file <path>`.
 pub fn run_sandbox_window_process(state_file: &Path) -> Result<()> {
-    *shared_state_file().lock().unwrap() = Some(state_file.to_path_buf());
+    *shared_state_file().lock() = Some(state_file.to_path_buf());
     let hwnd = create_sandbox_window()?;
     {
-        let mut st = shared_state().lock().unwrap();
+        let mut st = shared_state().lock();
         *st = SandboxState {
             hwnd: hwnd.0 as isize,
             query_text: String::new(),
@@ -66,10 +68,10 @@ pub fn run_sandbox_window_process(state_file: &Path) -> Result<()> {
 }
 
 fn persist_sandbox_state(st: &SandboxState) {
-    if let Some(ref path) = *shared_state_file().lock().unwrap()
-        && let Ok(json) = serde_json::to_string(st)
-    {
-        let _ = std::fs::write(path, json);
+    if let Some(ref path) = *shared_state_file().lock() {
+        if let Ok(json) = serde_json::to_string(st) {
+            let _ = std::fs::write(path, json);
+        }
     }
 }
 
@@ -81,15 +83,15 @@ unsafe extern "system" fn sandbox_wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_COMMAND => {
-            let ctrl_id = wparam.0 & 0xFFFF;
-            let (edit_h, chk_h, lbl_h) = *shared_ctrls().lock().unwrap();
+            let ctrl_id = (wparam.0 & 0xFFFF) as usize;
+            let (edit_h, chk_h, lbl_h) = *shared_ctrls().lock();
             let edit_hwnd = HWND(edit_h as *mut core::ffi::c_void);
             let chk_hwnd = HWND(chk_h as *mut core::ffi::c_void);
             let lbl_hwnd = HWND(lbl_h as *mut core::ffi::c_void);
 
             let mut updated = false;
             {
-                let mut st = shared_state().lock().unwrap();
+                let mut st = shared_state().lock();
                 if ctrl_id == ID_BTN_SUBMIT {
                     let mut buf = [0u16; 256];
                     let len = unsafe { GetWindowTextW(edit_hwnd, &mut buf) } as usize;
@@ -97,15 +99,13 @@ unsafe extern "system" fn sandbox_wnd_proc(
                     st.submitted_text = st.query_text.clone();
                     updated = true;
                 } else if ctrl_id == ID_CHK_TURBO {
-                    let checked =
-                        unsafe { SendMessageW(chk_hwnd, BM_GETCHECK, WPARAM(0), LPARAM(0)) };
+                    let checked = unsafe { SendMessageW(chk_hwnd, BM_GETCHECK, WPARAM(0), LPARAM(0)) };
                     st.turbo_enabled = checked.0 != 0;
                     updated = true;
                 } else if ctrl_id == ID_BTN_COUNTER {
                     st.counter += 1;
                     updated = true;
                 }
-
                 if updated {
                     st.status_label = st.describe();
                     persist_sandbox_state(&st);
@@ -132,7 +132,7 @@ unsafe extern "system" fn sandbox_wnd_proc(
 fn create_sandbox_window() -> Result<HWND> {
     unsafe {
         let hinstance = GetModuleHandleW(None)?;
-        let class_name = w!("MouseBotSandboxTargetClass");
+        let class_name = w!("MouseBotSandboxWindowClass");
         let wc = WNDCLASSW {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(sandbox_wnd_proc),
@@ -140,7 +140,7 @@ fn create_sandbox_window() -> Result<HWND> {
             lpszClassName: class_name,
             ..Default::default()
         };
-        RegisterClassW(&wc);
+        let _ = RegisterClassW(&wc);
 
         let hwnd = CreateWindowExW(
             Default::default(),
@@ -148,7 +148,7 @@ fn create_sandbox_window() -> Result<HWND> {
             w!("MouseBot Sandbox Target"),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
             180,
-            140,
+            180,
             460,
             260,
             None,
@@ -156,11 +156,8 @@ fn create_sandbox_window() -> Result<HWND> {
             hinstance,
             None,
         )?;
-        if hwnd.0.is_null() {
-            return Err(anyhow!("CreateWindowExW failed"));
-        }
 
-        let edit_hwnd = CreateWindowExW(
+        let edit = CreateWindowExW(
             Default::default(),
             w!("EDIT"),
             w!(""),
@@ -171,82 +168,79 @@ fn create_sandbox_window() -> Result<HWND> {
                 | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(ES_AUTOHSCROLL_U32),
             20,
             24,
-            290,
-            28,
+            280,
+            30,
             hwnd,
             HMENU(ID_EDIT_QUERY as *mut core::ffi::c_void),
             hinstance,
             None,
         )?;
 
-        let _btn_submit = CreateWindowExW(
+        let _submit = CreateWindowExW(
             Default::default(),
             w!("BUTTON"),
-            w!("Submit"),
+            w!("Submit Query"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-            325,
+            312,
             24,
-            100,
-            28,
+            116,
+            30,
             hwnd,
             HMENU(ID_BTN_SUBMIT as *mut core::ffi::c_void),
             hinstance,
             None,
         )?;
 
-        let chk_hwnd = CreateWindowExW(
+        let chk = CreateWindowExW(
             Default::default(),
             w!("BUTTON"),
-            w!("Turbo Mode"),
+            w!("Enable Turbo"),
             WS_CHILD
                 | WS_VISIBLE
                 | WS_TABSTOP
                 | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX_U32),
             20,
-            72,
-            140,
-            26,
+            74,
+            160,
+            28,
             hwnd,
             HMENU(ID_CHK_TURBO as *mut core::ffi::c_void),
             hinstance,
             None,
         )?;
 
-        let _btn_counter = CreateWindowExW(
+        let _counter = CreateWindowExW(
             Default::default(),
             w!("BUTTON"),
             w!("Increment Counter"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-            180,
+            200,
             72,
-            150,
-            28,
+            160,
+            32,
             hwnd,
             HMENU(ID_BTN_COUNTER as *mut core::ffi::c_void),
             hinstance,
             None,
         )?;
 
-        let lbl_hwnd = CreateWindowExW(
+        let lbl = CreateWindowExW(
             Default::default(),
             w!("STATIC"),
             w!("Status: Ready | Count: 0 | Turbo: OFF"),
             WS_CHILD | WS_VISIBLE,
             20,
-            125,
-            405,
-            30,
+            132,
+            410,
+            44,
             hwnd,
-            None,
+            HMENU(ID_LBL_STATUS as *mut core::ffi::c_void),
             hinstance,
             None,
         )?;
 
-        *shared_ctrls().lock().unwrap() = (
-            edit_hwnd.0 as isize,
-            chk_hwnd.0 as isize,
-            lbl_hwnd.0 as isize,
-        );
+        *shared_ctrls().lock() = (edit.0 as isize, chk.0 as isize, lbl.0 as isize);
+
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         Ok(hwnd)
     }

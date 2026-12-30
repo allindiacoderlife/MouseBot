@@ -2,25 +2,27 @@
 name = "mousebot-agent"
 version.workspace = true
 edition.workspace = true
-authors.workspace = true
-license.workspace = true
-repository.workspace = true
 
 [dependencies]
-mousebot-core = { path = "../mousebot-core" }
-mousebot-cursor = { path = "../mousebot-cursor" }
-mousebot-providers = { path = "../mousebot-providers" }
-mousebot-uia = { path = "../mousebot-uia" }
 anyhow.workspace = true
+mousebot-core.workspace = true
+mousebot-cursor.workspace = true
+mousebot-providers.workspace = true
+mousebot-uia.workspace = true
+mousebot-voice.workspace = true
+chrono.workspace = true
+cozy-chess = "0.3.4"
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = [
-    "Win32_Foundation",
-    "Win32_System_LibraryLoader",
-    "Win32_UI_WindowsAndMessaging",
-] }
+windows.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true

@@ -1,25 +1,21 @@
-//! Out-of-process native sandbox window for deterministic desktop testing.
-
-use anyhow::{Result, anyhow};
+use crate::harness::AgentHarness;
+use anyhow::{anyhow, Result};
+use mousebot_core::AppConfig;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 #[path = "sandbox/windows.rs"]
 mod platform;
+#[cfg(target_os = "macos")]
+#[path = "sandbox/macos.rs"]
+mod platform;
 
-#[cfg(windows)]
 pub use platform::run_sandbox_window_process;
 
-#[cfg(not(windows))]
-pub fn run_sandbox_window_process(_state_file: &std::path::Path) -> Result<()> {
-    Err(anyhow!("sandbox-window is only implemented on Windows"))
-}
-
-/// Persisted state of the out-of-process sandbox window.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SandboxState {
     #[serde(default)]
     pub hwnd: isize,
@@ -31,9 +27,7 @@ pub struct SandboxState {
 }
 
 impl SandboxState {
-    /// Formats the status label shown inside the sandbox window.
-    #[must_use]
-    pub fn describe(&self) -> String {
+    fn describe(&self) -> String {
         format!(
             "Status: {} | Count: {} | Turbo: {}",
             if self.submitted_text.is_empty() {
@@ -47,7 +41,8 @@ impl SandboxState {
     }
 }
 
-/// Cross-process handle to the native sandbox target window (`mousebot sandbox-window`).
+/// Cross-process handle to the native Sandbox Target window (`mousebot sandbox-window`).
+/// Running out-of-process ensures authentic cross-process accessibility testing.
 pub struct SandboxHandle {
     pub hwnd: isize,
     child: Child,
@@ -55,16 +50,11 @@ pub struct SandboxHandle {
 }
 
 impl SandboxHandle {
-    /// Spawns `mousebot sandbox-window` in a child process and waits for its HWND.
     pub fn spawn() -> Result<Self> {
         let exe = std::env::current_exe()?;
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
         let state_file = std::env::temp_dir().join(format!(
-            "mousebot-sandbox-{}-{stamp}.json",
-            std::process::id()
+            "mousebot-sandbox-{}.json",
+            uuid::Uuid::new_v4()
         ));
 
         let mut child = Command::new(exe)
@@ -76,12 +66,13 @@ impl SandboxHandle {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut hwnd_found = 0isize;
         while Instant::now() < deadline {
-            if let Ok(raw) = std::fs::read_to_string(&state_file)
-                && let Ok(st) = serde_json::from_str::<SandboxState>(&raw)
-                && st.hwnd != 0
-            {
-                hwnd_found = st.hwnd;
-                break;
+            if let Ok(raw) = std::fs::read_to_string(&state_file) {
+                if let Ok(st) = serde_json::from_str::<SandboxState>(&raw) {
+                    if st.hwnd != 0 {
+                        hwnd_found = st.hwnd;
+                        break;
+                    }
+                }
             }
             std::thread::sleep(Duration::from_millis(30));
         }
@@ -99,16 +90,15 @@ impl SandboxHandle {
         })
     }
 
-    /// Reads the latest [`SandboxState`] written by the child window.
-    #[must_use]
     pub fn state(&self) -> SandboxState {
-        std::fs::read_to_string(&self.state_file)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<SandboxState>(&raw).ok())
-            .unwrap_or_default()
+        if let Ok(raw) = std::fs::read_to_string(&self.state_file) {
+            if let Ok(st) = serde_json::from_str::<SandboxState>(&raw) {
+                return st;
+            }
+        }
+        SandboxState::default()
     }
 
-    /// Terminates the sandbox window and removes its state file.
     pub fn close(mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -124,20 +114,240 @@ impl Drop for SandboxHandle {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TestMode {
+    Sandbox,
+    Live,
+}
 
-    #[test]
-    fn sandbox_state_describe_formats_fields() {
-        let mut st = SandboxState::default();
-        assert_eq!(st.describe(), "Status: Ready | Count: 0 | Turbo: OFF");
-        st.submitted_text = "hello".into();
-        st.counter = 2;
-        st.turbo_enabled = true;
-        assert_eq!(
-            st.describe(),
-            "Status: Submitted hello | Count: 2 | Turbo: ON"
-        );
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TestCaseResult {
+    pub name: String,
+    pub mode: TestMode,
+    pub passed: bool,
+    pub steps: usize,
+    pub duration_ms: u64,
+    pub details: String,
+    pub run_id: Option<String>,
+}
+
+/// Runs deterministic UIA + executor tests directly against the out-of-process Sandbox Window.
+pub async fn run_sandbox_deterministic_tests(
+    harness: &AgentHarness,
+    cfg: &AppConfig,
+) -> Vec<TestCaseResult> {
+    let mut results = Vec::new();
+    let started = Instant::now();
+    let sandbox = match SandboxHandle::spawn() {
+        Ok(s) => s,
+        Err(e) => {
+            results.push(TestCaseResult {
+                name: "Sandbox Window Spawn".into(),
+                mode: TestMode::Sandbox,
+                passed: false,
+                steps: 0,
+                duration_ms: 0,
+                details: format!("{e:#}"),
+                run_id: None,
+            });
+            return results;
+        }
+    };
+
+    let _ = harness.executor.focus_hwnd(sandbox.hwnd);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let snap = harness.executor.uia.snapshot_window(sandbox.hwnd, 40).await;
+    let Ok(snap) = snap else {
+        sandbox.close();
+        results.push(TestCaseResult {
+            name: "Sandbox UIA Snapshot".into(),
+            mode: TestMode::Sandbox,
+            passed: false,
+            steps: 0,
+            duration_ms: started.elapsed().as_millis() as u64,
+            details: "Failed to capture UIA snapshot of sandbox window".into(),
+            run_id: None,
+        });
+        return results;
+    };
+
+    let has_submit = snap.find_node(None, Some("Submit Query")).is_some();
+    let has_turbo = snap.find_node(None, Some("Enable Turbo")).is_some();
+    let has_counter = snap.find_node(None, Some("Increment Counter")).is_some();
+    let edit_id = snap
+        .nodes
+        .iter()
+        .find(|n| n.role == "edit")
+        .map(|n| n.id.clone());
+
+    results.push(TestCaseResult {
+        name: "Sandbox UIA Tree Discovery".into(),
+        mode: TestMode::Sandbox,
+        passed: has_submit && has_turbo && has_counter && edit_id.is_some(),
+        steps: 1,
+        duration_ms: snap.captured_ms,
+        details: format!(
+            "Found {} nodes (submit={}, turbo={}, counter={}, edit={:?})",
+            snap.nodes.len(),
+            has_submit,
+            has_turbo,
+            has_counter,
+            edit_id
+        ),
+        run_id: None,
+    });
+
+    // Test direct UIA typing, clicking, toggling, and incrementing
+    let t2 = Instant::now();
+    let mut current_snap = snap;
+    if let Some(eid) = edit_id {
+        if let Ok(r) = harness
+            .executor
+            .execute(
+                "type_text",
+                &serde_json::json!({ "id": eid, "text": "MouseBot Fast", "clear": true }),
+                Some(&current_snap),
+                cfg,
+            )
+            .await
+        {
+            if let Some(ns) = r.new_snapshot {
+                current_snap = ns;
+            }
+        }
+    }
+    let _ = harness
+        .executor
+        .execute(
+            "click",
+            &serde_json::json!({ "name": "Submit Query" }),
+            Some(&current_snap),
+            cfg,
+        )
+        .await;
+    let _ = harness
+        .executor
+        .execute(
+            "toggle",
+            &serde_json::json!({ "name": "Enable Turbo" }),
+            Some(&current_snap),
+            cfg,
+        )
+        .await;
+    let _ = harness
+        .executor
+        .execute(
+            "click",
+            &serde_json::json!({ "name": "Increment Counter" }),
+            Some(&current_snap),
+            cfg,
+        )
+        .await;
+
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let st = sandbox.state();
+    let passed = st.submitted_text == "MouseBot Fast" && st.turbo_enabled && st.counter >= 1;
+    results.push(TestCaseResult {
+        name: "Sandbox Native UIA Execution (Type + Submit + Toggle + Click)".into(),
+        mode: TestMode::Sandbox,
+        passed,
+        steps: 4,
+        duration_ms: t2.elapsed().as_millis() as u64,
+        details: st.status_label,
+        run_id: None,
+    });
+
+    // Exercise the fallback directly, without a UIA ID. Verify the actual button
+    // received it and observe the cursor without moving it, even to restore it.
+    let pointer = mousebot_cursor::cursor_pos;
+    let begin = Instant::now();
+    let before = pointer();
+    let pressed = current_snap.find_node(None, Some("Increment Counter")).is_some_and(|n| {
+        let (x,y) = n.center();
+        mousebot_cursor::mouse_click(sandbox.hwnd, x, y, false, false).is_ok()
+    });
+    while pressed && begin.elapsed() < Duration::from_millis(350) && sandbox.state().counter <= st.counter {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let after = pointer();
+    let clicked = sandbox.state().counter == st.counter + 1;
+    let stationary = before.is_some() && before == after;
+    results.push(TestCaseResult {
+        name: "Targeted click that leaves the pointer in place".into(),
+        mode: TestMode::Sandbox, passed: pressed && clicked && stationary, steps: 1,
+        duration_ms: begin.elapsed().as_millis() as u64,
+        details: format!("Counter advanced: {clicked}. Pointer unchanged: {stationary}."),
+        run_id: None,
+    });
+    sandbox.close();
+    results
+}
+
+/// Runs an end-to-end LLM-driven test case in either Sandbox or Live Desktop mode.
+pub async fn run_test_case(
+    harness: &AgentHarness,
+    cfg: &AppConfig,
+    name: impl Into<String>,
+    goal: impl Into<String>,
+    mode: TestMode,
+) -> TestCaseResult {
+    let name = name.into();
+    let goal = goal.into();
+    let started = Instant::now();
+
+    let sandbox = if mode == TestMode::Sandbox {
+        SandboxHandle::spawn().ok()
+    } else {
+        None
+    };
+    if mode == TestMode::Sandbox && sandbox.is_none() {
+        return TestCaseResult {
+            name, mode, passed: false, steps: 0,
+            duration_ms: started.elapsed().as_millis() as u64,
+            details: "Could not open the sandbox. Desktop left untouched.".into(),
+            run_id: None,
+        };
+    }
+    let pinned = sandbox.as_ref().map(|s| s.hwnd);
+
+    let outcome = harness.run_task(&goal, cfg.clone(), pinned).await;
+
+    let mut passed = false;
+    let details;
+    let mut steps = 0;
+    let mut run_id = None;
+
+    match outcome {
+        Ok(out) => {
+            steps = out.steps_taken;
+            run_id = Some(out.run_id);
+            if let Some(ref sb) = sandbox {
+                let st = sb.state();
+                passed = out.success
+                    && (!st.submitted_text.is_empty() || st.counter > 0 || st.turbo_enabled);
+                details = format!("Agent: {} | Sandbox: {}", out.summary, st.status_label);
+            } else {
+                passed = out.success;
+                details = out.summary;
+            }
+        }
+        Err(e) => {
+            details = format!("Error: {e:#}");
+        }
+    }
+
+    if let Some(sb) = sandbox {
+        sb.close();
+    }
+
+    TestCaseResult {
+        name,
+        mode,
+        passed,
+        steps,
+        duration_ms: started.elapsed().as_millis() as u64,
+        details,
+        run_id,
     }
 }

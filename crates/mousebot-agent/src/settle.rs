@@ -1,13 +1,11 @@
-//! Adaptive change-driven settle detector.
-//!
+//! Dive 3 Phase 2 adaptive change-driven settle detector.
 //! Replaces static post-action sleeps with meaningful UIA delta checks that ignore
-//! periodic ticking clocks and playback timestamps.
+//! periodic ticking clocks, playback counters, and blinking cursors.
 
 use mousebot_uia::{UiNode, UiSnapshot};
 
-/// Returns `true` when `s` is purely a ticking clock or media timestamp
-/// (e.g. `12:34`, `12:34:56`, `1:05 PM`, `04:19 / 12:00`).
-#[must_use]
+/// Returns true when a UIA text/name value is purely a ticking clock or media timestamp
+/// (e.g. `12:34`, `12:34:56`, `1:05 PM`, `04:19 / 12:00`), so settle watchers ignore it.
 pub fn is_clock_like_text(s: &str) -> bool {
     let t = s.trim();
     if t.is_empty() || t.len() > 24 {
@@ -17,7 +15,8 @@ pub fn is_clock_like_text(s: &str) -> bool {
         .to_ascii_lowercase()
         .replace("am", "")
         .replace("pm", "")
-        .replace(['/', '-'], " ");
+        .replace('/', " ")
+        .replace('-', " ");
     let parts: Vec<&str> = stripped.split_whitespace().collect();
     if parts.is_empty() {
         return false;
@@ -48,10 +47,7 @@ fn node_signature(n: &UiNode) -> Option<String> {
     } else {
         n.value.as_deref().unwrap_or("")
     };
-    if !n.is_interactive()
-        && is_clock_like_text(&n.name)
-        && (val.is_empty() || is_clock_like_text(val))
-    {
+    if !n.is_interactive() && is_clock_like_text(&n.name) && (val.is_empty() || is_clock_like_text(val)) {
         return None;
     }
     let filtered_val = if is_clock_like_text(val) { "" } else { val };
@@ -65,8 +61,8 @@ fn node_signature(n: &UiNode) -> Option<String> {
     ))
 }
 
-/// Returns `true` when `curr` differs meaningfully from `prev` (ignoring pure ticking clocks).
-#[must_use]
+/// Returns true when `curr` differs meaningfully from `prev` (window switch, added/removed
+/// interactive controls, focus/state/value changes — ignoring pure ticking clock updates).
 pub fn has_meaningful_ui_change(prev: &UiSnapshot, curr: &UiSnapshot) -> bool {
     if prev.window.hwnd != curr.window.hwnd || prev.window.title != curr.window.title {
         return true;
@@ -79,33 +75,51 @@ pub fn has_meaningful_ui_change(prev: &UiSnapshot, curr: &UiSnapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mousebot_uia::{UiAction, WindowInfo};
 
     #[test]
-    fn clock_like_text_matches_timestamps() {
-        assert!(is_clock_like_text("12:34"));
-        assert!(is_clock_like_text("1:05 PM"));
-        assert!(is_clock_like_text("04:19 / 12:00"));
-        assert!(!is_clock_like_text("Submit"));
-        assert!(!is_clock_like_text("12:34 messages"));
+    fn clock_filter_ignores_timestamps_and_keeps_real_text() {
+        for clk in ["12:34", "12:34:56", "1:05 PM", "04:19 / 12:00", "00:01"] {
+            assert!(is_clock_like_text(clk), "expected clock: {clk}");
+        }
+        for real in ["Save", "Meeting at 3:00", "213x62", "Display is 42", "Error 404"] {
+            assert!(!is_clock_like_text(real), "unexpected clock: {real}");
+        }
     }
 
     #[test]
-    fn ignores_ticking_clock_changes() {
-        let mut prev = UiSnapshot::default();
-        prev.nodes.push(UiNode {
-            role: "text".into(),
-            name: "12:34:01".into(),
-            ..UiNode::default()
-        });
-        let mut curr = prev.clone();
-        curr.nodes[0].name = "12:34:02".into();
-        assert!(!has_meaningful_ui_change(&prev, &curr));
+    fn meaningful_ui_change_ignores_clock_ticks_but_detects_real_updates() {
+        let base = UiSnapshot {
+            window: WindowInfo {
+                hwnd: 1,
+                title: "Player".into(),
+                ..Default::default()
+            },
+            nodes: vec![
+                UiNode {
+                    id: "e1".into(),
+                    role: "text".into(),
+                    name: "01:23".into(),
+                    ..Default::default()
+                },
+                UiNode {
+                    id: "e2".into(),
+                    role: "btn".into(),
+                    name: "Pause".into(),
+                    actions: vec![UiAction::Invoke],
+                    is_enabled: true,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
 
-        curr.nodes.push(UiNode {
-            role: "btn".into(),
-            name: "Submit".into(),
-            ..UiNode::default()
-        });
-        assert!(has_meaningful_ui_change(&prev, &curr));
+        let mut clock_tick = base.clone();
+        clock_tick.nodes[0].name = "01:24".into();
+        assert!(!has_meaningful_ui_change(&base, &clock_tick));
+
+        let mut real_change = base.clone();
+        real_change.nodes[1].name = "Play".into();
+        assert!(has_meaningful_ui_change(&base, &real_change));
     }
 }
