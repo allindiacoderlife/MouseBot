@@ -30,7 +30,9 @@ const LIMIT: u64 = 128 * 1024 * 1024;
 const SIG_LIMIT: u64 = 4096;
 #[cfg(windows)]
 const SIG_ASSET: &str = "MouseBot-Setup.exe.sig";
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+const SIG_ASSET: &str = "MouseBot-macOS-x64.zip.sig";
+#[cfg(all(target_os = "macos", not(target_arch = "x86_64")))]
 const SIG_ASSET: &str = "MouseBot-macOS-arm64.zip.sig";
 
 /// Compile-time pinned Ed25519 public key (64 hex chars = 32 raw bytes) whose private key

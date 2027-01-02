@@ -6,6 +6,9 @@ use std::{
     process::Command,
 };
 
+#[cfg(target_arch = "x86_64")]
+pub const ASSET: &str = "MouseBot-macOS-x64.zip";
+#[cfg(not(target_arch = "x86_64"))]
 pub const ASSET: &str = "MouseBot-macOS-arm64.zip";
 const BUNDLE: &str = "MouseBot.app";
 

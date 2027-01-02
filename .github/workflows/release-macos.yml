@@ -1,0 +1,131 @@
+name: Release macOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.asset_suffix }})
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            asset_suffix: macOS-x64
+          - target: aarch64-apple-darwin
+            asset_suffix: macOS-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          key: ${{ matrix.target }}
+
+      - name: Build mousebot-app (${{ matrix.target }})
+        run: cargo build --release --locked -p mousebot-app --target ${{ matrix.target }}
+
+      - name: Package MouseBot.app, .zip, and .dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_DIR="dist/MouseBot.app"
+          DMG_STAGE="dist/dmg-stage"
+          ICONSET="dist/MouseBot.iconset"
+          rm -rf dist
+          mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$DMG_STAGE" "$ICONSET"
+
+          cp "target/${{ matrix.target }}/release/mousebot" "$APP_DIR/Contents/MacOS/mousebot"
+          chmod +x "$APP_DIR/Contents/MacOS/mousebot"
+
+          # Generate .icns icon from assets/logo.png
+          for size in 16 32 128 256 512; do
+            sips -z $size $size assets/logo.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            sips -z $double $double assets/logo.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$ICONSET" -o "$APP_DIR/Contents/Resources/MouseBot.icns"
+
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            VERSION="0.1.0"
+          fi
+
+          cat > "$APP_DIR/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>MouseBot</string>
+            <key>CFBundleDisplayName</key>
+            <string>MouseBot</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.mousebot.app</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleExecutable</key>
+            <string>mousebot</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleIconFile</key>
+            <string>MouseBot</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>12.3</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+            <key>NSMicrophoneUsageDescription</key>
+            <string>MouseBot uses the microphone for offline voice commands.</string>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "$APP_DIR"
+
+          ZIP_NAME="MouseBot-${{ matrix.asset_suffix }}.zip"
+          DMG_NAME="MouseBot-${{ matrix.asset_suffix }}.dmg"
+
+          ditto -c -k --keepParent "$APP_DIR" "$ZIP_NAME"
+
+          cp -R "$APP_DIR" "$DMG_STAGE/MouseBot.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create -volname "MouseBot" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_NAME"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MouseBot-${{ matrix.asset_suffix }}
+          path: |
+            MouseBot-${{ matrix.asset_suffix }}.dmg
+            MouseBot-${{ matrix.asset_suffix }}.zip
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            MouseBot-${{ matrix.asset_suffix }}.dmg
+            MouseBot-${{ matrix.asset_suffix }}.zip
