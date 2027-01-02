@@ -357,6 +357,7 @@ impl Default for VoiceConfig {
 /// Speech models offered in Settings. The configured `stt_model_path` decides which one is active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SpeechModel {
+    TinyAsr,
     #[default]
     Cohere2Nano,
     Moonshine,
@@ -364,11 +365,18 @@ pub enum SpeechModel {
 }
 
 impl SpeechModel {
-    pub const ALL: [Self; 3] = [Self::Cohere2Nano, Self::Moonshine, Self::GigaAm];
+    pub const ALL: [Self; 4] = [
+        Self::TinyAsr,
+        Self::Cohere2Nano,
+        Self::Moonshine,
+        Self::GigaAm,
+    ];
 
     pub fn from_path(path: &str) -> Self {
         let name = path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase();
-        if name.contains("cohere") {
+        if name.ends_with(".tzf") || name.contains("tinyasr") {
+            Self::TinyAsr
+        } else if name.contains("cohere") {
             Self::Cohere2Nano
         } else if name.contains("gigaam") {
             Self::GigaAm
@@ -381,6 +389,7 @@ impl SpeechModel {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::TinyAsr => "TinyASR (EN+RU+UK)",
             Self::Cohere2Nano => "Cohere Transcribe 2 Nano",
             Self::Moonshine => "Moonshine Medium",
             Self::GigaAm => "GigaAM v4",
@@ -389,6 +398,7 @@ impl SpeechModel {
 
     pub fn languages(self) -> &'static str {
         match self {
+            Self::TinyAsr => "TinyASR (EN+RU+UK)",
             Self::Cohere2Nano => "Cohere 2 (14 lang)",
             Self::Moonshine => "Moonshine (EN)",
             Self::GigaAm => "GigaAM (RU+EN)",
@@ -397,6 +407,7 @@ impl SpeechModel {
 
     pub fn quant_label(self) -> &'static str {
         match self {
+            Self::TinyAsr => "INT4",
             Self::Cohere2Nano => "Q4_K_M",
             Self::Moonshine | Self::GigaAm => "Q8_0",
         }
@@ -404,6 +415,7 @@ impl SpeechModel {
 
     pub fn file_name(self) -> &'static str {
         match self {
+            Self::TinyAsr => "en-ru-uk.tzf",
             Self::Cohere2Nano => "cohere-transcribe-2.0-nano-Q4_K_M.gguf",
             Self::Moonshine => "moonshine-streaming-medium-Q8_0.gguf",
             Self::GigaAm => "gigaam-v4-e2e-rnnt-Q8_0.gguf",
@@ -412,6 +424,7 @@ impl SpeechModel {
 
     pub fn installed_path(self) -> Option<String> {
         match self {
+            Self::TinyAsr => find_tinyasr(),
             Self::Cohere2Nano => find_cohere_2_nano(),
             Self::Moonshine => find_moonshine_medium(),
             Self::GigaAm => {
@@ -424,6 +437,15 @@ impl SpeechModel {
             }
         }
     }
+}
+
+pub fn find_tinyasr() -> Option<String> {
+    let base = crate::paths::local_data_root()?.join("MouseBot-Computer");
+    ["voice-tinyasr", "models"]
+        .iter()
+        .map(|dir| base.join(dir).join("en-ru-uk.tzf"))
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 pub fn find_cohere_2_nano() -> Option<String> {

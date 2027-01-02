@@ -1,0 +1,6 @@
+rune: GPU "Intel(R) UHD Graphics" (wgpu; Dx12, IntegratedGpu): the GPU driving the primary display
+rune: first frame took 1823 ms (setup 762 ms, init 0 ms, first view 181 ms, window and GPU 881 ms); the slowest is setup in `main` before `run`: start slow work from `on_ready`. (debug builds only; RUNE_PERF_WARN=0 silences)
+rune: unkeyed sibling shift under "rune-frame/#0/#1/#0/#1/#0" (2 -> 4 unkeyed children; reused "rune-frame/#0/#1/#0/#1/#0/#0"): inserting or removing ahead of unkeyed siblings reassigns their identity; give dynamic siblings .key(...) (debug builds only)
+rune: unkeyed sibling shift under "rune-frame/#0/#1/#0/#1/#0/#0" (3 -> 2 unkeyed children; reused "rune-frame/#0/#1/#0/#1/#0/#0/#1"): inserting or removing ahead of unkeyed siblings reassigns their identity; give dynamic siblings .key(...) (debug builds only)
+rune: unkeyed sibling shift under "rune-frame/#0/#1/#0/#1/#0/#1" (2 -> 1 unkeyed children; reused "rune-frame/#0/#1/#0/#1/#0/#1/#0"): inserting or removing ahead of unkeyed siblings reassigns their identity; give dynamic siblings .key(...) (debug builds only)
+rune: unkeyed sibling shift under "rune-frame/#0/#1/#0/#1/#0/#1/#0" (2 -> 1 unkeyed children; reused "rune-frame/#0/#1/#0/#1/#0/#1/#0/#0"): inserting or removing ahead of unkeyed siblings reassigns their identity; give dynamic siblings .key(...) (debug builds only)

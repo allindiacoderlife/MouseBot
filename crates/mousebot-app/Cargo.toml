@@ -2,24 +2,58 @@
 name = "mousebot-app"
 version.workspace = true
 edition.workspace = true
-authors.workspace = true
-license.workspace = true
-repository.workspace = true
 
 [[bin]]
 name = "mousebot"
 path = "src/main.rs"
 
 [dependencies]
-mousebot-core = { path = "../mousebot-core" }
-mousebot-agent = { path = "../mousebot-agent" }
-mousebot-cursor = { path = "../mousebot-cursor" }
-mousebot-providers = { path = "../mousebot-providers" }
-mousebot-uia = { path = "../mousebot-uia" }
-mousebot-voice = { path = "../mousebot-voice" }
+anyhow.workspace = true
+arboard.workspace = true
+base64.workspace = true
+mousebot-agent.workspace = true
+mousebot-core.workspace = true
+mousebot-cursor.workspace = true
+mousebot-providers.workspace = true
+mousebot-uia.workspace = true
+mousebot-voice.workspace = true
+chrono.workspace = true
+clap.workspace = true
+flate2 = "1"
+fontdue.workspace = true
+parking_lot.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+rune-theme-opencode.workspace = true
+rusty-glass = { path = "../../vendor/rusty-glass" }
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
+tiny-skia.workspace = true
+keyframe.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+reqwest.workspace = true
+ring = "0.17"
+semver = "1"
+sha2 = "0.10"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+gpui-liquid-glass = { path = "../../vendor/gpui-liquid-glass", default-features = false }
+
+[target.'cfg(not(windows))'.dependencies]
+glassloom = { version = "0.2" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-core-foundation.workspace = true
+objc2-foundation.workspace = true
+
+[build-dependencies]
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
