@@ -1,0 +1,17 @@
+experimental = ["setup-scripts"]
+
+[profile.default]
+test-threads = 4
+# This ends a test that hangs. Four at a time on a busy machine take up to two minutes each.
+slow-timeout = { period = "30s", terminate-after = 8 }
+retries = 0
+fail-fast = false
+
+# A software renderer splits each of these small pictures over all processors, and then waits longer
+# than it paints. On the thread that asked, it takes a third of the time, and tests run side by side.
+[scripts.setup.one-thread]
+command = "sh .config/one-thread.sh"
+
+[[profile.default.scripts]]
+filter = "all()"
+setup = "one-thread"

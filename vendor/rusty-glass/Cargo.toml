@@ -1,0 +1,70 @@
+[package]
+name = "rusty-glass"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+# The code is MIT. Material's colour rules follow a library under Apache-2.0: THIRD_PARTY_NOTICES.md.
+license = "MIT AND Apache-2.0"
+description = "Liquid glass and Material 3 for the Rune user interface framework"
+repository = "https://github.com/yappologistic/rusty-glass"
+readme = "README.md"
+keywords = ["glass", "material-design", "gui", "ui", "wgpu"]
+categories = ["gui", "graphics"]
+exclude = ["/assets", "/scripts", "/.config", "/.editorconfig", "/.gitattributes"]
+publish = false
+
+[dependencies]
+# Rune is pre-release, so it is pinned to one rev. An app that uses this crate must name the same
+# URL and the same rev, or it gets two copies of Rune whose types do not match.
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+
+[lints.rust]
+unsafe_code = "forbid"
+unnameable_types = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that cost more than they give here.
+must_use_candidate = "allow"
+too_many_lines = "allow"
+similar_names = "allow"
+# Restriction lints we opt into.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+indexing_slicing = "warn"
+string_slice = "warn"
+exit = "deny"
+unreachable = "warn"
+mem_forget = "deny"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+mod_module_files = "warn"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+redundant_clone = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "warn"
+unescaped_backticks = "warn"
+bare_urls = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
