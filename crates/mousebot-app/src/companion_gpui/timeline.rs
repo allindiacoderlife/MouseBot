@@ -1,12 +1,7 @@
 use gpui_liquid_glass::{
     ActionButton, ButtonStyle, Palette,
     components::{bold, col, row, text},
-    gpui::{
-        assets::IconName as Icon,
-        component::input::Input,
-        prelude::*,
-        *,
-    },
+    gpui::{assets::IconName as Icon, component::input::Input, prelude::*, *},
     surfaces::panel,
 };
 use mousebot_core::TraceEventKind;
@@ -114,9 +109,7 @@ pub(super) fn render_timeline(
         for (idx, ev) in run.events.iter().enumerate().rev() {
             if !s.details {
                 let (label, body) = match ev.kind {
-                    TraceEventKind::RunStarted => {
-                        ("You", ev.content.trim_start_matches("Goal: "))
-                    }
+                    TraceEventKind::RunStarted => ("You", ev.content.trim_start_matches("Goal: ")),
                     TraceEventKind::ContextHandoff => ("Handoff", ev.content.as_str()),
                     TraceEventKind::WordSteer => (
                         "Update",
@@ -250,7 +243,8 @@ pub(super) fn render_timeline(
                 );
             }
             if !ev.content.trim().is_empty() {
-                card = card.child(text(ev.content.trim().to_string(), 12.5, p.ink).whitespace_normal());
+                card = card
+                    .child(text(ev.content.trim().to_string(), 12.5, p.ink).whitespace_normal());
             }
             feed = feed.child(card);
         }
@@ -293,10 +287,7 @@ pub(super) fn render_timeline(
 
     let composer = render_composer(s, p, cx);
 
-    col()
-        .size_full()
-        .child(main_view)
-        .child(composer)
+    col().size_full().child(main_view).child(composer)
 }
 
 fn render_composer(
@@ -304,7 +295,12 @@ fn render_composer(
     p: Palette,
     cx: &mut Context<GpuiCompanion>,
 ) -> impl IntoElement {
-    let mut box_col = col().w_full().px(px(20.)).pb(px(14.)).pt(px(8.)).gap(px(8.));
+    let mut box_col = col()
+        .w_full()
+        .px(px(20.))
+        .pb(px(14.))
+        .pt(px(8.))
+        .gap(px(8.));
 
     if let Some(ref cli_boot) = s.cli_startup {
         box_col = box_col.child(
@@ -427,33 +423,30 @@ fn render_composer(
     )
     .style(ButtonStyle::Filled);
 
-    let bar = panel(p)
-        .w_full()
-        .p(px(10.))
-        .child(
-            row()
-                .w_full()
-                .gap(px(8.))
-                .items_center()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .child(Input::new(&s.goal_input).cleanable(true)),
-                )
-                .child(voice_btn)
-                .child(run_btn)
-                .when(s.live_status.running, |d| {
-                    d.child(
-                        ActionButton::new(
-                            "composer-stop",
-                            "Stop",
-                            cx.listener(|this, _, _, cx| this.stop_active(cx)),
-                        )
-                        .style(ButtonStyle::Gray),
+    let bar = panel(p).w_full().p(px(10.)).child(
+        row()
+            .w_full()
+            .gap(px(8.))
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(Input::new(&s.goal_input).cleanable(true)),
+            )
+            .child(voice_btn)
+            .child(run_btn)
+            .when(s.live_status.running, |d| {
+                d.child(
+                    ActionButton::new(
+                        "composer-stop",
+                        "Stop",
+                        cx.listener(|this, _, _, cx| this.stop_active(cx)),
                     )
-                }),
-        );
+                    .style(ButtonStyle::Gray),
+                )
+            }),
+    );
 
     box_col.child(bar)
 }

@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::{broadcast, Notify};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use tokio::sync::{Notify, broadcast};
 
 /// Formal priority ordering so Stop and voice corrections NEVER wait behind screenshots or compaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -286,10 +286,15 @@ impl SteerEvent {
     }
 
     pub fn extends(&self, earlier: &Self) -> bool {
-        !earlier.is_final && self.utterance.is_some()
-            && self.utterance == earlier.utterance && self.session == earlier.session
+        !earlier.is_final
+            && self.utterance.is_some()
+            && self.utterance == earlier.utterance
+            && self.session == earlier.session
             && self.word_count > earlier.word_count
-            && earlier.text.split_whitespace().zip(self.text.split_whitespace())
+            && earlier
+                .text
+                .split_whitespace()
+                .zip(self.text.split_whitespace())
                 .all(|(a, b)| a.eq_ignore_ascii_case(b))
     }
 
@@ -403,16 +408,22 @@ fn stop_wakes_waiters_and_invalidates_older_speech() {
     assert_ne!(before, hub.cancel_epoch());
 }
 
-
 #[test]
 fn continuations_exclude_corrections_and_fresh_utterances() {
     let first = SteerEvent::voice_partial("Open YouTube and", "Open YouTube and", 3)
-        .in_session(1).in_utterance(2);
-    let more = SteerEvent::voice_final("open youtube and search", 4).in_session(1).in_utterance(2);
+        .in_session(1)
+        .in_utterance(2);
+    let more = SteerEvent::voice_final("open youtube and search", 4)
+        .in_session(1)
+        .in_utterance(2);
     assert!(more.extends(&first));
     assert!(!more.in_utterance(3).extends(&first));
-    assert!(!SteerEvent::voice_final("Open Spotify and search", 4)
-        .in_session(1).in_utterance(2).extends(&first));
+    assert!(
+        !SteerEvent::voice_final("Open Spotify and search", 4)
+            .in_session(1)
+            .in_utterance(2)
+            .extends(&first)
+    );
 }
 
 #[test]
@@ -431,7 +442,10 @@ fn provisional_revision_replaces_tail_without_erasing_stable_prefix() {
     ev.apply_provisional_revision("find Niko Omilana's most popular video", 3, true);
     assert!(ev.is_final);
     assert!(ev.provisional_tail.is_empty());
-    assert_eq!(ev.text, "Open YouTube. find Niko Omilana's most popular video");
+    assert_eq!(
+        ev.text,
+        "Open YouTube. find Niko Omilana's most popular video"
+    );
     assert!(ControlPriority::EmergencyStop < ControlPriority::CorrectionOrHold);
     assert!(ControlPriority::DesktopExecution < ControlPriority::VisualCapture);
 }

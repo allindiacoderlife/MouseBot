@@ -8,17 +8,17 @@ pub mod types;
 pub mod watcher;
 
 pub use engine::{
-    is_browser_process, is_self_process, is_self_window, score_browser_tab_match, UiaActionResult,
-    UiaEngine,
+    UiaActionResult, UiaEngine, is_browser_process, is_self_process, is_self_window,
+    score_browser_tab_match,
 };
-pub use helper::{
-    run_uia_helper_stdio, HelperRequest, HelperResponse, KillOnCloseJob, SupervisedUiaHelper,
-    UIA_HELPER_TIMEOUT,
-};
-pub use types::{
-    verify_live_target, BrowserTab, Rect, TargetVerification, UiAction, UiLayer, UiNode,
-    UiSnapshot, WindowInfo,
-};
-pub use watcher::{UiaChangeSignal, UiaEventWatcher};
 #[cfg(target_os = "macos")]
 pub use engine::{foreground_window, window_at, window_element, window_info, window_pid};
+pub use helper::{
+    HelperRequest, HelperResponse, KillOnCloseJob, SupervisedUiaHelper, UIA_HELPER_TIMEOUT,
+    run_uia_helper_stdio,
+};
+pub use types::{
+    BrowserTab, Rect, TargetVerification, UiAction, UiLayer, UiNode, UiSnapshot, WindowInfo,
+    verify_live_target,
+};
+pub use watcher::{UiaChangeSignal, UiaEventWatcher};

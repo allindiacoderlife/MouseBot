@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -128,7 +128,10 @@ impl EaseCurve {
 
 /// Enforces pointer-independent mode cleanly (DIVE2.md §Desktop): never silently moves the
 /// user's physical OS mouse when `pointer_independent_mode` is enabled.
-pub fn ensure_foreground_pointer_allowed(pointer_independent_mode: bool, action: &str) -> Result<()> {
+pub fn ensure_foreground_pointer_allowed(
+    pointer_independent_mode: bool,
+    action: &str,
+) -> Result<()> {
     if pointer_independent_mode {
         return Err(anyhow!(
             "Pointer-independent mode is enabled: '{}' requires moving the real pointer. Enable foreground pointer gestures in Settings to allow it.",
@@ -450,7 +453,13 @@ pub fn catmull_rom_resample(pts: &[(i32, i32)], spacing_px: f64) -> Vec<(i32, i3
 }
 
 /// Generates a closed smooth circle/ellipse polyline around `(cx, cy)`.
-pub fn generate_ellipse_points(cx: i32, cy: i32, rx: i32, ry: i32, segments: usize) -> Vec<(i32, i32)> {
+pub fn generate_ellipse_points(
+    cx: i32,
+    cy: i32,
+    rx: i32,
+    ry: i32,
+    segments: usize,
+) -> Vec<(i32, i32)> {
     let segs = segments.clamp(12, 96);
     (0..=segs)
         .map(|i| {
@@ -488,12 +497,22 @@ pub fn generate_arc_points(
 }
 
 /// Generates a closed N-pointed star polyline around `(cx, cy)`.
-pub fn generate_star_points(cx: i32, cy: i32, r_outer: i32, r_inner: i32, tips: usize) -> Vec<(i32, i32)> {
+pub fn generate_star_points(
+    cx: i32,
+    cy: i32,
+    r_outer: i32,
+    r_inner: i32,
+    tips: usize,
+) -> Vec<(i32, i32)> {
     let n = tips.clamp(3, 16);
     let total = n * 2;
     let mut pts = Vec::with_capacity(total + 1);
     for i in 0..=total {
-        let r = if i % 2 == 0 { r_outer as f64 } else { r_inner as f64 };
+        let r = if i % 2 == 0 {
+            r_outer as f64
+        } else {
+            r_inner as f64
+        };
         let theta = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * (i as f64) / (n as f64);
         pts.push((
             (cx as f64 + r * theta.cos()).round() as i32,
@@ -543,7 +562,10 @@ mod tests {
         assert_eq!(steps.len(), 28);
         assert_eq!(steps.iter().map(|p| p.0).sum::<i32>(), 317);
         assert_eq!(steps.iter().map(|p| p.1).sum::<i32>(), -149);
-        assert_eq!(EaseCurve::from_str_loose("ease_in_out"), EaseCurve::EaseInOut);
+        assert_eq!(
+            EaseCurve::from_str_loose("ease_in_out"),
+            EaseCurve::EaseInOut
+        );
 
         assert!(ensure_foreground_pointer_allowed(true, "drag").is_err());
         assert!(ensure_foreground_pointer_allowed(false, "drag").is_ok());
@@ -569,12 +591,20 @@ fn split_combo(combo: &str) -> Result<Vec<String>> {
     if trimmed == "+" {
         parts.push("+".to_string());
     } else if let Some(prefix) = trimmed.strip_suffix("++") {
-        for p in prefix.split('+').map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()) {
+        for p in prefix
+            .split('+')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+        {
             parts.push(p);
         }
         parts.push("+".to_string());
     } else {
-        for p in trimmed.split('+').map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()) {
+        for p in trimmed
+            .split('+')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+        {
             parts.push(p);
         }
     }

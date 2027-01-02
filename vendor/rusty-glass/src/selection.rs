@@ -415,9 +415,7 @@ impl Selection {
             if let Some(lens_el) = lens_el {
                 box_el = box_el.child(lens_el);
             } else {
-                box_el = box_el
-                    .live_opacity(&lives.opacity)
-                    .fill(self.fill);
+                box_el = box_el.live_opacity(&lives.opacity).fill(self.fill);
             }
             box_el.child(covered.inert())
         };

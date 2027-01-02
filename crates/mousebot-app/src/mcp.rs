@@ -10,9 +10,9 @@
 use anyhow::{Context, Result};
 use mousebot_agent::ToolExecutor;
 use mousebot_core::{AppConfig, SteeringHub};
-use mousebot_cursor::{emergency_release_all_inputs, AppCatalog, DiveLensStore};
+use mousebot_cursor::{AppCatalog, DiveLensStore, emergency_release_all_inputs};
 use mousebot_uia::UiaEngine;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -162,7 +162,10 @@ async fn dispatch_tool_call(
                     "excluded": cfg.is_app_excluded(&w.process_name, &w.title)
                 }))
             });
-            tool_text_result(serde_json::to_string_pretty(&payload).unwrap_or_default(), false)
+            tool_text_result(
+                serde_json::to_string_pretty(&payload).unwrap_or_default(),
+                false,
+            )
         }
         "desktop_lens" => match lens.current() {
             Some(sel) => tool_text_result(
@@ -199,7 +202,11 @@ async fn dispatch_tool_call(
             }
         }
         "desktop_act" => {
-            let Some(tool) = args.get("tool").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+            let Some(tool) = args
+                .get("tool")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            else {
                 return tool_text_result("Missing required string field 'tool'.", true);
             };
             let tool_args = args.get("args").cloned().unwrap_or_else(|| json!({}));
@@ -238,10 +245,7 @@ async fn dispatch_tool_call(
                     );
                 }
             }
-            match executor
-                .execute(tool, &tool_args, snap.as_ref(), cfg)
-                .await
-            {
+            match executor.execute(tool, &tool_args, snap.as_ref(), cfg).await {
                 Ok(exec) => tool_text_result(
                     format!("{} ({}ms)\n{}", exec.summary, exec.duration_ms, exec.output),
                     false,

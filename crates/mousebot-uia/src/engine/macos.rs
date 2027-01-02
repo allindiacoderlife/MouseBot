@@ -1,15 +1,15 @@
 //! macOS Accessibility backend. Lives on the engine's worker thread.
 //! `hwnd` is a CGWindowID and every coordinate is a global point with a top-left origin.
 use super::{
-    is_browser_process, is_worth_showing, is_zero_uia_gpu_process, rect_intersects_viewport,
-    score_browser_tab_match, NodeFilter, UiaActionResult,
+    NodeFilter, UiaActionResult, is_browser_process, is_worth_showing, is_zero_uia_gpu_process,
+    rect_intersects_viewport, score_browser_tab_match,
 };
 use crate::ax::{self, Element};
 use crate::types::{
-    verify_live_target, BrowserTab, Rect, TargetVerification, UiAction, UiLayer, UiNode,
-    UiSnapshot, WindowInfo,
+    BrowserTab, Rect, TargetVerification, UiAction, UiLayer, UiNode, UiSnapshot, WindowInfo,
+    verify_live_target,
 };
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use objc2_application_services::{AXError, AXUIElement};
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
@@ -36,7 +36,11 @@ impl ScreenWindow {
         WindowInfo {
             hwnd: self.id,
             // Window titles need Screen Recording access. The app name is the best substitute.
-            title: if self.title.is_empty() { self.owner.clone() } else { self.title },
+            title: if self.title.is_empty() {
+                self.owner.clone()
+            } else {
+                self.title
+            },
             process_name: self.owner,
             class_name: String::new(),
             rect: self.rect,
@@ -49,8 +53,11 @@ impl ScreenWindow {
 
 /// Front to back.
 fn screen_windows(option: CGWindowListOption, relative_to: u32) -> Vec<ScreenWindow> {
-    let Some(list) = CGWindowListCopyWindowInfo(option, relative_to) else { return Vec::new() };
-    let list = unsafe { CFRetained::cast_unchecked::<CFArray<CFDictionary<CFString, CFType>>>(list) };
+    let Some(list) = CGWindowListCopyWindowInfo(option, relative_to) else {
+        return Vec::new();
+    };
+    let list =
+        unsafe { CFRetained::cast_unchecked::<CFArray<CFDictionary<CFString, CFType>>>(list) };
     list.iter().filter_map(|w| parse_window(&w)).collect()
 }
 
@@ -66,7 +73,14 @@ fn parse_window(w: &CFDictionary<CFString, CFType>) -> Option<ScreenWindow> {
     }
     let bounds = get("kCGWindowBounds")?.downcast::<CFDictionary>().ok()?;
     let bounds = unsafe { CFRetained::cast_unchecked::<CFDictionary<CFString, CFNumber>>(bounds) };
-    let side = |key| Some(bounds.get(&CFString::from_static_str(key))?.as_f64()?.round() as i32);
+    let side = |key| {
+        Some(
+            bounds
+                .get(&CFString::from_static_str(key))?
+                .as_f64()?
+                .round() as i32,
+        )
+    };
     let (x, y) = (side("X")?, side("Y")?);
     Some(ScreenWindow {
         id: int("kCGWindowNumber")? as isize,
@@ -74,7 +88,12 @@ fn parse_window(w: &CFDictionary<CFString, CFType>) -> Option<ScreenWindow> {
         layer: int("kCGWindowLayer").unwrap_or(0) as i32,
         owner: string("kCGWindowOwnerName"),
         title: string("kCGWindowName"),
-        rect: Rect { left: x, top: y, right: x + side("Width")?, bottom: y + side("Height")? },
+        rect: Rect {
+            left: x,
+            top: y,
+            right: x + side("Width")?,
+            bottom: y + side("Height")?,
+        },
     })
 }
 
@@ -103,15 +122,23 @@ pub fn foreground_window() -> Option<WindowInfo> {
 }
 
 fn foreground() -> Option<(ScreenWindow, Option<Element>)> {
-    let mut windows: Vec<_> = on_screen().into_iter().filter(|w| is_app_layer(w.layer)).collect();
-    let pid = ax::focused_app_pid()
-        .or_else(|| windows.iter().find(|w| w.layer == 0).map(|w| w.pid))?;
+    let mut windows: Vec<_> = on_screen()
+        .into_iter()
+        .filter(|w| is_app_layer(w.layer))
+        .collect();
+    let pid =
+        ax::focused_app_pid().or_else(|| windows.iter().find(|w| w.layer == 0).map(|w| w.pid))?;
     let app = ax::app(pid);
-    let focused = ax::element(&app, "AXFocusedWindow").or_else(|| ax::element(&app, "AXMainWindow"));
+    let focused =
+        ax::element(&app, "AXFocusedWindow").or_else(|| ax::element(&app, "AXMainWindow"));
     let id = focused.as_deref().and_then(ax::window_id);
     let at = id
         .and_then(|id| windows.iter().position(|w| w.id == id))
-        .or_else(|| windows.iter().position(|w| w.pid == pid && w.rect.width() > 40))?;
+        .or_else(|| {
+            windows
+                .iter()
+                .position(|w| w.pid == pid && w.rect.width() > 40)
+        })?;
     let mut win = windows.swap_remove(at);
     let focused = focused.filter(|_| id == Some(win.id));
     if let Some(title) = focused.as_deref().and_then(|el| ax::text(el, "AXTitle")) {
@@ -135,7 +162,9 @@ pub fn window_element(hwnd: isize) -> Option<Element> {
 
 fn element_of(win: &ScreenWindow) -> Option<Element> {
     let app = ax::app(win.pid);
-    ax::elements(&app, "AXWindows").into_iter().find(|w| ax::window_id(w) == Some(win.id))
+    ax::elements(&app, "AXWindows")
+        .into_iter()
+        .find(|w| ax::window_id(w) == Some(win.id))
 }
 
 pub fn window_info(hwnd: isize) -> Option<WindowInfo> {
@@ -191,8 +220,18 @@ pub(super) struct Backend {
 
 /// Order must match `Raw::read`.
 const ATTRIBUTES: [&str; 12] = [
-    "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize",
-    "AXEnabled", "AXFocused", "AXIdentifier", "AXSelected", "AXExpanded",
+    "AXRole",
+    "AXSubrole",
+    "AXTitle",
+    "AXDescription",
+    "AXValue",
+    "AXPosition",
+    "AXSize",
+    "AXEnabled",
+    "AXFocused",
+    "AXIdentifier",
+    "AXSelected",
+    "AXExpanded",
 ];
 
 #[derive(Default)]
@@ -223,10 +262,14 @@ impl Raw {
             subrole: string(1),
             title: string(2),
             description: string(3),
-            rect: ax::as_point(&v[5]).zip(ax::as_size(&v[6])).map(|(p, s)| ax::rect(p, s)),
+            rect: ax::as_point(&v[5])
+                .zip(ax::as_size(&v[6]))
+                .map(|(p, s)| ax::rect(p, s)),
             enabled: boolean(7).unwrap_or(true),
             focused: boolean(8).unwrap_or(false),
-            identifier: Some(string(9)).filter(|s| !s.starts_with("_NS:")).unwrap_or_default(),
+            identifier: Some(string(9))
+                .filter(|s| !s.starts_with("_NS:"))
+                .unwrap_or_default(),
             selected: boolean(10),
             expanded: boolean(11),
             value: Some(v[4].clone()),
@@ -237,7 +280,10 @@ impl Raw {
         let v = self.value.as_ref()?;
         v.downcast_ref::<CFNumber>()
             .and_then(|n| n.as_f64())
-            .or_else(|| v.downcast_ref::<CFBoolean>().map(|b| b.as_bool() as u8 as f64))
+            .or_else(|| {
+                v.downcast_ref::<CFBoolean>()
+                    .map(|b| b.as_bool() as u8 as f64)
+            })
     }
 }
 
@@ -297,7 +343,11 @@ fn intersect(a: Rect, b: Rect) -> Rect {
 }
 
 fn clean_number(n: f64) -> String {
-    if n.fract() == 0.0 { format!("{n:.0}") } else { format!("{n:.2}") }
+    if n.fract() == 0.0 {
+        format!("{n:.0}")
+    } else {
+        format!("{n:.2}")
+    }
 }
 
 /// Label of a row, link or button that only its text children carry.
@@ -310,7 +360,9 @@ fn first_text(el: &AXUIElement, depth: usize) -> Option<String> {
             }
             _ => None,
         };
-        if let Some(found) = own.or_else(|| (depth > 0).then(|| first_text(&child, depth - 1)).flatten()) {
+        if let Some(found) =
+            own.or_else(|| (depth > 0).then(|| first_text(&child, depth - 1)).flatten())
+        {
             return Some(found);
         }
     }
@@ -320,8 +372,14 @@ fn first_text(el: &AXUIElement, depth: usize) -> Option<String> {
 fn describe(el: &AXUIElement, raw: &Raw, id: usize) -> (UiNode, bool) {
     let role = short_role(&raw.role, &raw.subrole);
     let secure = raw.subrole == "AXSecureTextField";
-    let text_value = (!secure).then(|| raw.value.as_deref().and_then(ax::as_text)).flatten();
-    let mut name = if raw.title.is_empty() { raw.description.clone() } else { raw.title.clone() };
+    let text_value = (!secure)
+        .then(|| raw.value.as_deref().and_then(ax::as_text))
+        .flatten();
+    let mut name = if raw.title.is_empty() {
+        raw.description.clone()
+    } else {
+        raw.title.clone()
+    };
     let mut value = text_value;
     if name.is_empty() {
         name = match role {
@@ -360,7 +418,11 @@ fn describe(el: &AXUIElement, raw: &Raw, id: usize) -> (UiNode, bool) {
         states.push("disabled");
     }
     if role == "chk" {
-        states.push(if raw.number().is_some_and(|n| n >= 1.0) { "checked" } else { "unchecked" });
+        states.push(if raw.number().is_some_and(|n| n >= 1.0) {
+            "checked"
+        } else {
+            "unchecked"
+        });
     }
     let is_on = matches!(role, "rad" | "tab") && raw.number().is_some_and(|n| n >= 1.0);
     if raw.selected == Some(true) || is_on {
@@ -404,8 +466,11 @@ fn has_press(el: &AXUIElement) -> bool {
     if unsafe { el.copy_action_names((&mut out).into()) } != AXError::Success {
         return false;
     }
-    let Some(names) = std::ptr::NonNull::new(out.cast_mut()) else { return false };
-    let names = unsafe { CFRetained::cast_unchecked::<CFArray<CFString>>(CFRetained::from_raw(names)) };
+    let Some(names) = std::ptr::NonNull::new(out.cast_mut()) else {
+        return false;
+    };
+    let names =
+        unsafe { CFRetained::cast_unchecked::<CFArray<CFString>>(CFRetained::from_raw(names)) };
     names.iter().any(|n| n.to_string() == "AXPress")
 }
 
@@ -428,7 +493,9 @@ impl Walk<'_> {
     }
 
     fn admit(&mut self, node: &UiNode) -> bool {
-        self.filter.as_mut().is_none_or(|f| f.admit(node, &self.nodes))
+        self.filter
+            .as_mut()
+            .is_none_or(|f| f.admit(node, &self.nodes))
     }
 
     fn visit(&mut self, el: Element, clip: Rect, in_web: bool, depth: usize) {
@@ -436,7 +503,9 @@ impl Walk<'_> {
             return;
         }
         self.visited += 1;
-        let Some(raw) = Raw::read(&el, self.attributes) else { return };
+        let Some(raw) = Raw::read(&el, self.attributes) else {
+            return;
+        };
         let mut clip = clip;
         if raw.role == "AXMenu" {
             clip = Rect::default(); // Open menus may extend past their window.
@@ -478,9 +547,14 @@ impl Walk<'_> {
     }
 
     fn visit_menu_bar(&mut self, app: &AXUIElement, open_only: bool) {
-        let Some(bar) = ax::element(app, "AXMenuBar") else { return };
+        let Some(bar) = ax::element(app, "AXMenuBar") else {
+            return;
+        };
         // The first entry is the system-wide Apple menu.
-        for item in ax::elements_capped(&bar, "AXChildren", 24).into_iter().skip(1) {
+        for item in ax::elements_capped(&bar, "AXChildren", 24)
+            .into_iter()
+            .skip(1)
+        {
             let open = ax::flag(&item, "AXSelected") == Some(true);
             if open_only == open {
                 if open {
@@ -497,8 +571,12 @@ impl Walk<'_> {
         if self.exhausted() {
             return;
         }
-        let Some(raw) = Raw::read(&item, self.attributes) else { return };
-        let Some(rect) = raw.rect.filter(|r| !r.is_empty()) else { return };
+        let Some(raw) = Raw::read(&item, self.attributes) else {
+            return;
+        };
+        let Some(rect) = raw.rect.filter(|r| !r.is_empty()) else {
+            return;
+        };
         let (node, _) = describe(&item, &raw, self.nodes.len() + 1);
         if !node.name.is_empty() && self.admit(&node) {
             self.elements.insert(node.id.clone(), (item, rect));
@@ -513,7 +591,11 @@ fn children(el: &AXUIElement, role: &str) -> Vec<Element> {
         "AXList" | "AXGrid" => ax::elements(el, "AXVisibleChildren"),
         _ => Vec::new(),
     };
-    if visible.is_empty() { ax::elements_capped(el, "AXChildren", 400) } else { visible }
+    if visible.is_empty() {
+        ax::elements_capped(el, "AXChildren", 400)
+    } else {
+        visible
+    }
 }
 
 impl Backend {
@@ -545,7 +627,12 @@ impl Backend {
     }
 
     /// `None` captures the foreground window. `observe_only` leaves the ID bindings untouched.
-    pub fn snapshot(&mut self, hwnd: Option<isize>, max_nodes: usize, observe_only: bool) -> Result<UiSnapshot> {
+    pub fn snapshot(
+        &mut self,
+        hwnd: Option<isize>,
+        max_nodes: usize,
+        observe_only: bool,
+    ) -> Result<UiSnapshot> {
         let start = Instant::now();
         if !ax::trusted() {
             bail!(ax::ACCESS_HELP);
@@ -575,7 +662,11 @@ impl Backend {
         }
 
         let mut scratch = HashMap::new();
-        let elements = if observe_only { &mut scratch } else { &mut self.elements };
+        let elements = if observe_only {
+            &mut scratch
+        } else {
+            &mut self.elements
+        };
         elements.clear();
         let mut walk = Walk {
             attributes: &self.attributes,
@@ -596,9 +687,10 @@ impl Backend {
         let nodes = walk.nodes;
 
         let tabs = match &element {
-            Some(el) if is_browser_process(&win.owner) => {
-                browser_tabs(el, win.id, &win.owner).into_iter().map(|(tab, _)| tab).collect()
-            }
+            Some(el) if is_browser_process(&win.owner) => browser_tabs(el, win.id, &win.owner)
+                .into_iter()
+                .map(|(tab, _)| tab)
+                .collect(),
             _ => Vec::new(),
         };
         Ok(done(win.info(true), tabs, nodes))
@@ -608,9 +700,12 @@ impl Backend {
         if !ax::trusted() {
             bail!(ax::ACCESS_HELP);
         }
-        let focused = ax::focused_app_pid().and_then(|pid| ax::element(&ax::app(pid), "AXFocusedUIElement"));
+        let focused =
+            ax::focused_app_pid().and_then(|pid| ax::element(&ax::app(pid), "AXFocusedUIElement"));
         let Some(el) = focused else { return Ok(None) };
-        let Some(raw) = Raw::read(&el, &self.attributes) else { return Ok(None) };
+        let Some(raw) = Raw::read(&el, &self.attributes) else {
+            return Ok(None);
+        };
         let (mut node, _) = describe(&el, &raw, 0);
         if node.rect.is_empty() {
             return Ok(None);
@@ -668,18 +763,30 @@ impl Backend {
         out
     }
 
-    pub fn query_controls(&mut self, hwnd: isize, roles: &[String], name_hint: Option<&str>, limit: usize) -> Result<Vec<UiNode>> {
+    pub fn query_controls(
+        &mut self,
+        hwnd: isize,
+        roles: &[String],
+        name_hint: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<UiNode>> {
         let roles: Vec<_> = roles.iter().filter_map(|r| query_role(r)).collect();
-        let hint = name_hint.map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty());
+        let hint = name_hint
+            .map(|h| h.trim().to_lowercase())
+            .filter(|h| !h.is_empty());
         let mut found = self.controls_of(hwnd)?;
         found.retain(|(node, _)| {
             (roles.is_empty() || roles.contains(&node.role.as_str()))
                 && hint.as_ref().is_none_or(|hint| {
                     node.has_focus
-                        || [Some(&node.name), Some(&node.automation_id), node.value.as_ref()]
-                            .into_iter()
-                            .flatten()
-                            .any(|text| text.to_lowercase().contains(hint))
+                        || [
+                            Some(&node.name),
+                            Some(&node.automation_id),
+                            node.value.as_ref(),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .any(|text| text.to_lowercase().contains(hint))
                 })
         });
         Ok(self.bind("q", found, limit))
@@ -697,7 +804,10 @@ impl Backend {
     }
 
     pub fn expand_subtree(&mut self, id: &str, limit: usize) -> Result<Vec<UiNode>> {
-        let (el, _) = self.elements.get(id).ok_or_else(|| anyhow!("element '{id}' not in latest UI snapshot"))?;
+        let (el, _) = self
+            .elements
+            .get(id)
+            .ok_or_else(|| anyhow!("element '{id}' not in latest UI snapshot"))?;
         let role = ax::text(el, "AXRole").unwrap_or_default();
         let found = self.collect(children(el, &role), Rect::default());
         Ok(self.bind("s", found, limit))
@@ -711,7 +821,9 @@ impl Backend {
     }
 
     pub fn read_text_rows(&self, id: &str) -> Result<Vec<String>> {
-        let (root, _) = self.elements.get(id)
+        let (root, _) = self
+            .elements
+            .get(id)
             .ok_or_else(|| anyhow!("Text container is no longer available"))?;
         let deadline = Instant::now() + WALK_BUDGET;
         let mut rows = Vec::new();
@@ -723,25 +835,41 @@ impl Backend {
             if ax::text(&el, "AXRole").as_deref() == Some("AXStaticText") {
                 rows.extend(ax::text(&el, "AXValue").filter(|t| t.len() <= 96));
             } else {
-                stack.extend(ax::elements_capped(&el, "AXChildren", 640).into_iter().rev());
+                stack.extend(
+                    ax::elements_capped(&el, "AXChildren", 640)
+                        .into_iter()
+                        .rev(),
+                );
             }
         }
         Ok(rows)
     }
 
     pub fn list_browser_tabs(&self, hwnd: isize) -> Result<Vec<BrowserTab>> {
-        Ok(self.tabs_of(hwnd)?.into_iter().map(|(tab, _)| tab).collect())
+        Ok(self
+            .tabs_of(hwnd)?
+            .into_iter()
+            .map(|(tab, _)| tab)
+            .collect())
     }
 
     fn tabs_of(&self, hwnd: isize) -> Result<Vec<(BrowserTab, Element)>> {
         if !ax::trusted() {
             bail!(ax::ACCESS_HELP);
         }
-        let Some(win) = find_window(hwnd) else { return Ok(Vec::new()) };
-        Ok(element_of(&win).map(|el| browser_tabs(&el, hwnd, &win.owner)).unwrap_or_default())
+        let Some(win) = find_window(hwnd) else {
+            return Ok(Vec::new());
+        };
+        Ok(element_of(&win)
+            .map(|el| browser_tabs(&el, hwnd, &win.owner))
+            .unwrap_or_default())
     }
 
-    pub fn activate_browser_tab(&self, hwnd: isize, queries: &[String]) -> Result<Option<BrowserTab>> {
+    pub fn activate_browser_tab(
+        &self,
+        hwnd: isize,
+        queries: &[String],
+    ) -> Result<Option<BrowserTab>> {
         let mut best: Option<(usize, BrowserTab, Element)> = None;
         for (tab, el) in self.tabs_of(hwnd)? {
             let score = score_browser_tab_match(&tab.title, queries);
@@ -749,11 +877,16 @@ impl Backend {
                 best = Some((score, tab, el));
             }
         }
-        let Some((_, tab, el)) = best else { return Ok(None) };
+        let Some((_, tab, el)) = best else {
+            return Ok(None);
+        };
         if tab.is_selected || pressed(&el) {
             return Ok(Some(tab));
         }
-        Err(anyhow!("Matched browser tab '{}' but could not activate it", tab.title))
+        Err(anyhow!(
+            "Matched browser tab '{}' but could not activate it",
+            tab.title
+        ))
     }
 
     pub fn invoke(&self, id: &str) -> Result<UiaActionResult> {
@@ -761,9 +894,19 @@ impl Backend {
         Ok(match ax::perform(el, "AXPress") {
             AXError::Success => done(true, format!("Invoked {id} via AXPress"), center),
             // A press that opens a modal dialog does not return before the call times out.
-            AXError::CannotComplete => done(true, format!("Dispatched {id} via AXPress (dialog/async)"), center),
-            _ if ax::set_flag(el, "AXSelected", true) => done(true, format!("Selected {id}"), center),
-            _ => done(false, format!("Element {id} has no press action; use coordinate click"), center),
+            AXError::CannotComplete => done(
+                true,
+                format!("Dispatched {id} via AXPress (dialog/async)"),
+                center,
+            ),
+            _ if ax::set_flag(el, "AXSelected", true) => {
+                done(true, format!("Selected {id}"), center)
+            }
+            _ => done(
+                false,
+                format!("Element {id} has no press action; use coordinate click"),
+                center,
+            ),
         })
     }
 
@@ -776,7 +919,11 @@ impl Backend {
         Ok(if set {
             done(true, format!("Set value on {id} via AXValue"), center)
         } else {
-            done(false, format!("Focused {id} (AXValue unavailable; use keyboard typing)"), center)
+            done(
+                false,
+                format!("Focused {id} (AXValue unavailable; use keyboard typing)"),
+                center,
+            )
         })
     }
 
@@ -821,7 +968,11 @@ impl Backend {
     /// Accessibility has no page scroll. The caller falls back to the wheel.
     pub fn scroll(&self, id: &str, _direction: &str) -> Result<UiaActionResult> {
         let (_, center) = self.cached(id)?;
-        Ok(done(false, format!("Direct scroll unavailable on {id}"), center))
+        Ok(done(
+            false,
+            format!("Direct scroll unavailable on {id}"),
+            center,
+        ))
     }
 
     pub fn verify_target(
@@ -867,15 +1018,26 @@ impl Backend {
 }
 
 fn done(used_pattern: bool, message: String, center: (i32, i32)) -> UiaActionResult {
-    UiaActionResult { used_pattern, message, center: Some(center) }
+    UiaActionResult {
+        used_pattern,
+        message,
+        center: Some(center),
+    }
 }
 
 fn pressed(el: &AXUIElement) -> bool {
-    matches!(ax::perform(el, "AXPress"), AXError::Success | AXError::CannotComplete)
+    matches!(
+        ax::perform(el, "AXPress"),
+        AXError::Success | AXError::CannotComplete
+    )
 }
 
 /// Tab strip only: page content is skipped, so this stays fast on large pages.
-fn browser_tabs(window: &AXUIElement, hwnd: isize, process_name: &str) -> Vec<(BrowserTab, Element)> {
+fn browser_tabs(
+    window: &AXUIElement,
+    hwnd: isize,
+    process_name: &str,
+) -> Vec<(BrowserTab, Element)> {
     fn walk(el: &AXUIElement, depth: usize, visited: &mut usize, out: &mut Vec<Element>) {
         if depth > 10 || *visited > 220 || out.len() >= 48 {
             return;
@@ -887,7 +1049,13 @@ fn browser_tabs(window: &AXUIElement, hwnd: isize, process_name: &str) -> Vec<(B
                 out.push(child);
             } else if matches!(
                 role.as_str(),
-                "AXGroup" | "AXTabGroup" | "AXToolbar" | "AXSplitGroup" | "AXScrollArea" | "AXList" | "AXOutline"
+                "AXGroup"
+                    | "AXTabGroup"
+                    | "AXToolbar"
+                    | "AXSplitGroup"
+                    | "AXScrollArea"
+                    | "AXList"
+                    | "AXOutline"
             ) {
                 walk(&child, depth + 1, visited, out);
             }
@@ -904,10 +1072,19 @@ fn browser_tabs(window: &AXUIElement, hwnd: isize, process_name: &str) -> Vec<(B
             }
             let on = ax::get(&el, "AXValue").is_some_and(|v| {
                 v.downcast_ref::<CFNumber>().and_then(|n| n.as_i64()) == Some(1)
-                    || v.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool)
+                    || v.downcast_ref::<CFBoolean>()
+                        .is_some_and(CFBoolean::as_bool)
             });
             let is_selected = on || ax::flag(&el, "AXSelected") == Some(true);
-            Some((BrowserTab { title, is_selected, hwnd, process_name: process_name.to_string() }, el))
+            Some((
+                BrowserTab {
+                    title,
+                    is_selected,
+                    hwnd,
+                    process_name: process_name.to_string(),
+                },
+                el,
+            ))
         })
         .collect()
 }
@@ -933,11 +1110,37 @@ mod tests {
 
     #[test]
     fn clipping_keeps_negative_coordinates_from_a_display_on_the_left() {
-        let window = Rect { left: -1440, top: -200, right: -40, bottom: 700 };
-        let scroll = Rect { left: -1300, top: 0, right: 100, bottom: 5000 };
+        let window = Rect {
+            left: -1440,
+            top: -200,
+            right: -40,
+            bottom: 700,
+        };
+        let scroll = Rect {
+            left: -1300,
+            top: 0,
+            right: 100,
+            bottom: 5000,
+        };
         let clip = intersect(window, scroll);
-        assert_eq!(clip, Rect { left: -1300, top: 0, right: -40, bottom: 700 });
-        assert!(!rect_intersects_viewport(&Rect { left: 200, top: 10, right: 260, bottom: 40 }, &clip));
+        assert_eq!(
+            clip,
+            Rect {
+                left: -1300,
+                top: 0,
+                right: -40,
+                bottom: 700
+            }
+        );
+        assert!(!rect_intersects_viewport(
+            &Rect {
+                left: 200,
+                top: 10,
+                right: 260,
+                bottom: 40
+            },
+            &clip
+        ));
     }
 
     #[test]
@@ -949,7 +1152,10 @@ mod tests {
     #[test]
     fn missing_permission_is_an_error_not_an_empty_screen() {
         if !ax::trusted() {
-            let err = Backend::new().unwrap().snapshot(None, 50, false).unwrap_err();
+            let err = Backend::new()
+                .unwrap()
+                .snapshot(None, 50, false)
+                .unwrap_err();
             assert!(err.to_string().contains("Accessibility"));
         }
     }

@@ -1,10 +1,10 @@
-use crate::annotate::{clear_screen_annotations, show_screen_annotations, AnnotationItem};
-use crate::screenshot::{capture_screenshot, ScreenResolution, ScreenshotResult, ScreenshotScope};
-use anyhow::{anyhow, Result};
+use crate::annotate::{AnnotationItem, clear_screen_annotations, show_screen_annotations};
+use crate::screenshot::{ScreenResolution, ScreenshotResult, ScreenshotScope, capture_screenshot};
+use anyhow::{Result, anyhow};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 #[cfg(windows)]
@@ -110,10 +110,9 @@ impl LensGesture {
                 bottom,
             } => ((left + right) / 2, (top + bottom) / 2),
             LensGesture::Arrow { from, .. } => *from,
-            LensGesture::MultiSelect { regions } => regions
-                .first()
-                .map(Self::anchor_point)
-                .unwrap_or((0, 0)),
+            LensGesture::MultiSelect { regions } => {
+                regions.first().map(Self::anchor_point).unwrap_or((0, 0))
+            }
         }
     }
 
@@ -391,7 +390,12 @@ impl DiveLensStore {
     }
 
     /// Appends another gesture into an existing selection (turning it into `MultiSelect`).
-    pub fn append_gesture(&self, gesture: LensGesture, mode: LensMode, screen_revision: u64) -> LensSelection {
+    pub fn append_gesture(
+        &self,
+        gesture: LensGesture,
+        mode: LensMode,
+        screen_revision: u64,
+    ) -> LensSelection {
         let mut guard = self.active.write();
         if let Some(existing) = guard.as_mut() {
             let merged = match existing.gesture.clone() {
@@ -438,7 +442,8 @@ mod tests {
         assert_eq!(pt, LensGesture::Point { x: -1198, y: -639 });
 
         // Arrow from negative monitor to primary monitor
-        let arrow = classify_lens_stroke(&[(-800, -400), (-500, -250), (-200, -100), (120, 80)]).unwrap();
+        let arrow =
+            classify_lens_stroke(&[(-800, -400), (-500, -250), (-200, -100), (120, 80)]).unwrap();
         assert_eq!(
             arrow,
             LensGesture::Arrow {
@@ -457,7 +462,9 @@ mod tests {
             ));
         }
         let circle = classify_lens_stroke(&loop_pts).unwrap();
-        assert!(matches!(circle, LensGesture::Circle { cx, cy, .. } if (cx + 900).abs() <= 2 && (cy + 500).abs() <= 2));
+        assert!(
+            matches!(circle, LensGesture::Circle { cx, cy, .. } if (cx + 900).abs() <= 2 && (cy + 500).abs() <= 2)
+        );
 
         // Multi-select combines bounds cleanly
         let multi = LensGesture::MultiSelect {
@@ -506,7 +513,9 @@ mod tests {
         let g2 = LensGesture::Point { x: 240, y: 120 };
         store.append_gesture(g1, LensMode::DoIt, 1);
         let merged = store.append_gesture(g2, LensMode::DoIt, 2);
-        assert!(matches!(merged.gesture, LensGesture::MultiSelect { ref regions } if regions.len() == 2));
+        assert!(
+            matches!(merged.gesture, LensGesture::MultiSelect { ref regions } if regions.len() == 2)
+        );
         store.clear();
         assert!(store.current().is_none());
     }

@@ -1,31 +1,27 @@
 mod accounts;
 use mousebot_agent::{
-    run_sandbox_deterministic_tests, run_test_case, AgentHarness, LiveStatus, TestCaseResult,
-    TestMode,
+    AgentHarness, LiveStatus, TestCaseResult, TestMode, run_sandbox_deterministic_tests,
+    run_test_case,
 };
+pub(crate) use mousebot_core::SpeechModel;
 use mousebot_core::{
     AppConfig, NotchMode, ProviderKind, ReasoningEffort, RunTrace, SteerEvent, SteeringHub,
     TraceEventKind,
 };
-pub(crate) use mousebot_core::SpeechModel;
 use mousebot_providers::{
-    discovery::fallback_models, probe_all_providers, test_byok_connection, ModelInfo, ProviderStatus,
-};
-use mousebot_voice::{
-    IncrementalWordSteerer, SteerDecision, VoiceEngine, VoiceUiState,
+    ModelInfo, ProviderStatus, discovery::fallback_models, probe_all_providers,
+    test_byok_connection,
 };
 pub(crate) use mousebot_voice::list_input_devices;
+use mousebot_voice::{IncrementalWordSteerer, SteerDecision, VoiceEngine, VoiceUiState};
 use parking_lot::RwLock;
 use rune::{
-    col, el, icon, row, text, App, AppHandle, AppSpec, CloseResponse, Color, ColorScheme, Cx, El, Icon, Key,
-    KeyEvent, ScrollSpec, TextEdit, Titlebar, Tx,
+    App, AppHandle, AppSpec, CloseResponse, Color, ColorScheme, Cx, El, Icon, Key, KeyEvent,
+    ScrollSpec, TextEdit, Titlebar, Tx, col, el, icon, row, text,
 };
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, Kit, SegmentedControl,
-    TextInput,
-};
-use std::sync::atomic::{AtomicBool, Ordering};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, TextInput};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 mod settings;
 mod sidebar;
@@ -37,14 +33,14 @@ mod welcome;
 mod widgets;
 
 use settings::*;
-pub(crate) use welcome::welcome_marker;
-pub(crate) use widgets::{self_mic_matches, short_model, truncate};
 use sidebar::*;
 use theme::*;
 use timeline::*;
 use titlebar::*;
+pub(crate) use welcome::welcome_marker;
 use welcome::*;
 use widgets::*;
+pub(crate) use widgets::{self_mic_matches, short_model, truncate};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -155,7 +151,9 @@ impl CompanionState {
             cli_startup: deps.harness.providers.startup_status_for(&cfg.provider),
             active_lens_label: None,
             speech_model: SpeechModel::from_path(&cfg.voice.stt_model_path),
-            speech_installed: SpeechModel::from_path(&cfg.voice.stt_model_path).installed_path().is_some(),
+            speech_installed: SpeechModel::from_path(&cfg.voice.stt_model_path)
+                .installed_path()
+                .is_some(),
             live_word_steer: true,
             text_session: mousebot_voice::next_session(),
             text_steerer: IncrementalWordSteerer::new(stride),
@@ -467,7 +465,10 @@ impl CompanionState {
             };
             format!("Dive Lens ({:?}) Â· {}", sel.mode, win)
         });
-        if self.selected_run_id.is_none() || self.live_status.running || self.runs.last().map(|r| &r.run_id) != prior.as_ref() {
+        if self.selected_run_id.is_none()
+            || self.live_status.running
+            || self.runs.last().map(|r| &r.run_id) != prior.as_ref()
+        {
             if let Some(last) = self.runs.last() {
                 self.selected_run_id = Some(last.run_id.clone());
             }
@@ -487,22 +488,36 @@ impl CompanionState {
             self.text_session = mousebot_voice::next_session();
             return;
         }
-        if !self.live_word_steer { return; }
-        if let SteerDecision::EmitPartial { full, delta, word_count, .. } =
-            self.text_steerer.on_partial(&self.goal_edit.text, true)
+        if !self.live_word_steer {
+            return;
+        }
+        if let SteerDecision::EmitPartial {
+            full,
+            delta,
+            word_count,
+            ..
+        } = self.text_steerer.on_partial(&self.goal_edit.text, true)
         {
             if let Some(deps) = &self.deps {
-                deps.hub.send(SteerEvent::text_partial(full, delta, word_count).in_session(self.text_session));
+                deps.hub.send(
+                    SteerEvent::text_partial(full, delta, word_count).in_session(self.text_session),
+                );
             }
         }
     }
 
     pub(super) fn submit_goal(&mut self) {
         let raw = self.goal_edit.text.trim();
-        if raw.is_empty() { return; }
-        if let SteerDecision::Finalize { full, word_count, .. } = self.text_steerer.on_final(raw) {
+        if raw.is_empty() {
+            return;
+        }
+        if let SteerDecision::Finalize {
+            full, word_count, ..
+        } = self.text_steerer.on_final(raw)
+        {
             if let Some(deps) = &self.deps {
-                deps.hub.send(SteerEvent::text_final(full, word_count).in_session(self.text_session));
+                deps.hub
+                    .send(SteerEvent::text_final(full, word_count).in_session(self.text_session));
             }
         }
         self.tab = ActiveTab::Timeline;
@@ -512,21 +527,34 @@ impl CompanionState {
 
     pub(super) fn finish_setup(&mut self, settings: bool) {
         let path = welcome_marker();
-        if let Err(err) = std::fs::create_dir_all(path.parent().unwrap()).and_then(|_| std::fs::write(path, "1")) {
+        if let Err(err) =
+            std::fs::create_dir_all(path.parent().unwrap()).and_then(|_| std::fs::write(path, "1"))
+        {
             self.toast = Some(format!("Could not remember setup: {err}"));
         }
         self.setup_page = None;
-        self.tab = if settings { ActiveTab::Models } else { ActiveTab::Timeline };
+        self.tab = if settings {
+            ActiveTab::Models
+        } else {
+            ActiveTab::Timeline
+        };
         self.settings_page = 0;
     }
 
     pub(super) fn connect_provider(&mut self, kind: ProviderKind, installed: bool, logout: bool) {
-        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else { return };
-        if self.connecting.is_some() || deps.harness.status().running { return; }
+        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else {
+            return;
+        };
+        if self.connecting.is_some() || deps.harness.status().running {
+            return;
+        }
         if logout && self.signout_confirm.as_ref() != Some(&kind) {
             self.signout_confirm = Some(kind.clone());
             self.connection_note = Some(if self.cfg_snapshot.account(&kind).is_none() {
-                format!("Sign out of the shared {} CLI? This affects other apps using it.", kind.short_name())
+                format!(
+                    "Sign out of the shared {} CLI? This affects other apps using it.",
+                    kind.short_name()
+                )
             } else {
                 format!("Sign out of this {} account?", kind.short_name())
             });
@@ -538,7 +566,9 @@ impl CompanionState {
         self.discovering_providers = false;
         self.connection_note = if kind == ProviderKind::Pi {
             Some("Use /login or /logout in Pi, then close the terminal.".into())
-        } else { None };
+        } else {
+            None
+        };
         let id = self.cfg_snapshot.account_id(&kind);
         let engine = deps.harness.providers.for_account(id);
         self.connecting = Some(kind.clone());
@@ -552,7 +582,9 @@ impl CompanionState {
                 s.connecting = None;
                 s.logging_out = false;
                 s.providers = list;
-                if result.is_ok() && installed { s.reset_session(); }
+                if result.is_ok() && installed {
+                    s.reset_session();
+                }
                 if onboarding && result.is_ok() && s.setup_page.is_some() {
                     if s.providers.iter().any(|p| p.kind == kind && p.installed) {
                         s.choose_account(kind, id);
@@ -571,8 +603,12 @@ impl CompanionState {
     }
 
     pub(super) fn check_updates(&mut self) {
-        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else { return };
-        if self.checking { return; }
+        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else {
+            return;
+        };
+        if self.checking {
+            return;
+        }
         self.checking = true;
         deps.runtime.spawn(async move {
             let result = crate::updates::check().await;
@@ -585,7 +621,14 @@ impl CompanionState {
 
     pub(super) fn restart_for_update(&mut self) {
         if let (Some(deps), Some(app)) = (&self.deps, &self.app_handle) {
-            if deps.harness.status().running || deps.voice.is_listening() || self.test_running || self.connecting.is_some() || self.installing.is_some() {return;}
+            if deps.harness.status().running
+                || deps.voice.is_listening()
+                || self.test_running
+                || self.connecting.is_some()
+                || self.installing.is_some()
+            {
+                return;
+            }
             crate::updates::restart();
             app.quit();
         }
@@ -593,7 +636,9 @@ impl CompanionState {
 
     /// Switch the recognition language. A model that is not on disk yet only offers its download.
     pub(super) fn choose_speech_model(&mut self, model: SpeechModel) {
-        if self.installing.is_some() || model == self.speech_model { return; }
+        if self.installing.is_some() || model == self.speech_model {
+            return;
+        }
         self.speech_model = model;
         self.setup_error = None;
         let path = model.installed_path();
@@ -618,12 +663,20 @@ impl CompanionState {
     }
 
     pub(super) fn install_voice(&mut self) {
-        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else { return };
-        if self.installing.is_some() { return; }
+        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else {
+            return;
+        };
+        if self.installing.is_some() {
+            return;
+        }
         let model = self.speech_model;
         let dll_path = std::path::Path::new(&self.cfg_snapshot.voice.transcribe_dll_path);
         let vad_path = std::path::Path::new(&self.cfg_snapshot.voice.vad_model_path);
-        let dll_supports_cohere2 = self.cfg_snapshot.voice.transcribe_dll_path.contains("voice-0.6")
+        let dll_supports_cohere2 = self
+            .cfg_snapshot
+            .voice
+            .transcribe_dll_path
+            .contains("voice-0.6")
             || self.voice_ui.backend_label.contains("0.6.");
         let runtime_ready = dll_path.is_file()
             && vad_path.is_file()
@@ -633,18 +686,25 @@ impl CompanionState {
         deps.runtime.spawn(async move {
             let result = if runtime_ready {
                 let p = crate::install::download_model(model, |percent| {
-                    handle.update(move |s, _| { s.installing = Some(percent); });
-                }).await;
+                    handle.update(move |s, _| {
+                        s.installing = Some(percent);
+                    });
+                })
+                .await;
                 p.map(|model_path| (None, Some(model_path)))
             } else {
                 async {
                     crate::dependencies::speech_runtime().await?;
                     let dir = crate::install::folder()?;
                     crate::install::download(&dir, model, |percent| {
-                        handle.update(move |s, _| { s.installing = Some(percent); });
-                    }).await?;
+                        handle.update(move |s, _| {
+                            s.installing = Some(percent);
+                        });
+                    })
+                    .await?;
                     Ok::<_, anyhow::Error>((Some(dir), None))
-                }.await
+                }
+                .await
             };
             handle.update(move |s, _| {
                 s.installing = None;
@@ -654,7 +714,8 @@ impl CompanionState {
                         s.activate_speech_model("installed and active");
                     }
                     Ok((None, Some(model_path))) => {
-                        s.cfg_snapshot.voice.stt_model_path = model_path.to_string_lossy().into_owned();
+                        s.cfg_snapshot.voice.stt_model_path =
+                            model_path.to_string_lossy().into_owned();
                         s.activate_speech_model("installed and active");
                     }
                     Ok((None, None)) => {}
@@ -665,8 +726,12 @@ impl CompanionState {
     }
 
     pub(super) fn test_current_byok(&mut self) {
-        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else { return };
-        if self.byok_testing { return; }
+        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else {
+            return;
+        };
+        if self.byok_testing {
+            return;
+        }
         self.commit_config(true);
         let kind = self.cfg_snapshot.provider.clone();
         let byok = self.cfg_snapshot.api().clone();
@@ -719,7 +784,10 @@ impl CompanionState {
 
     pub(super) fn prewarm_selected_provider(&self) {
         let Some(ref deps) = self.deps else { return };
-        let providers = deps.harness.providers.for_account(self.cfg_snapshot.account_id(&self.cfg_snapshot.provider));
+        let providers = deps
+            .harness
+            .providers
+            .for_account(self.cfg_snapshot.account_id(&self.cfg_snapshot.provider));
         let kind = self.cfg_snapshot.provider.clone();
         let model = self.cfg_snapshot.model.clone();
         let effort = self.cfg_snapshot.reasoning_effort;
@@ -780,7 +848,8 @@ impl CompanionState {
                 if let Some(ref deps) = self.deps {
                     deps.new_session_signal.store(true, Ordering::SeqCst);
                 }
-                self.toast = Some("Cleared saved memory, scratchpad, session log, and recent tabs".into());
+                self.toast =
+                    Some("Cleared saved memory, scratchpad, session log, and recent tabs".into());
             }
             Err(e) => {
                 self.toast = Some(format!("Could not clear memory: {e:#}"));
@@ -810,8 +879,12 @@ impl CompanionState {
             let snap = deps.harness.refresh_network_status(&cfg, true).await;
             crate::notch::wake();
             let summary = match &snap.status {
-                mousebot_core::NetworkStatus::Healthy { rtt_ms } => format!("Online Â· {} ms", rtt_ms),
-                mousebot_core::NetworkStatus::Degraded { rtt_ms, loss_pct, .. } => {
+                mousebot_core::NetworkStatus::Healthy { rtt_ms } => {
+                    format!("Online Â· {} ms", rtt_ms)
+                }
+                mousebot_core::NetworkStatus::Degraded {
+                    rtt_ms, loss_pct, ..
+                } => {
                     format!("Slow network Â· {} ms ({}% loss)", rtt_ms, loss_pct)
                 }
                 mousebot_core::NetworkStatus::Offline { .. } => {
@@ -819,7 +892,9 @@ impl CompanionState {
                 }
                 mousebot_core::NetworkStatus::Unknown => "Not checked".into(),
             };
-            let toast = snap.user_prompt().unwrap_or_else(|| format!("Internet healthy ({})", summary));
+            let toast = snap
+                .user_prompt()
+                .unwrap_or_else(|| format!("Internet healthy ({})", summary));
             handle.update(move |s, _| {
                 s.network_checking = false;
                 s.network_summary = Some(summary);
@@ -832,7 +907,9 @@ impl CompanionState {
     /// Hides the window to the tray when that setting is on. Returns `false` when the window
     /// should close as usual, including when there is no tray icon to bring it back.
     pub(super) fn hide_to_tray(&self, tray_ready: bool) -> bool {
-        let Some(app) = &self.app_handle else { return false };
+        let Some(app) = &self.app_handle else {
+            return false;
+        };
         if !self.cfg_snapshot.close_to_tray || !tray_ready {
             return false;
         }
@@ -845,7 +922,10 @@ impl CompanionState {
         self.cfg_snapshot.normalize_model_variant();
         self.model_edit = TextEdit::new(&self.cfg_snapshot.model);
         self.cfg_snapshot.save_model();
-        let api = self.cfg_snapshot.accounts.iter_mut()
+        let api = self
+            .cfg_snapshot
+            .accounts
+            .iter_mut()
             .find(|a| a.kind.is_byok() && a.kind == self.cfg_snapshot.provider && a.selected)
             .map_or(&mut self.cfg_snapshot.byok, |a| &mut a.api);
         api.openai_api_key = self.openai_key_edit.text.trim().to_string();
@@ -873,8 +953,12 @@ impl CompanionState {
     }
 
     pub(super) fn trigger_provider_discovery(&mut self, live: bool) {
-        let Some(deps) = self.deps.clone() else { return };
-        let Some(handle) = self.app_handle.clone() else { return };
+        let Some(deps) = self.deps.clone() else {
+            return;
+        };
+        let Some(handle) = self.app_handle.clone() else {
+            return;
+        };
         self.discovery_version += 1;
         let version = self.discovery_version;
         self.discovering_providers = true;
@@ -884,7 +968,9 @@ impl CompanionState {
         deps.runtime.spawn(async move {
             let list = probe_all_providers(live).await;
             handle.update(move |s, _| {
-                if version != s.discovery_version { return; }
+                if version != s.discovery_version {
+                    return;
+                }
                 s.providers = list;
                 s.connection_note = None;
                 s.discovering_providers = false;
@@ -896,8 +982,12 @@ impl CompanionState {
     }
 
     pub(super) fn run_deterministic_sandbox(&mut self) {
-        let Some(deps) = self.deps.clone() else { return };
-        let Some(handle) = self.app_handle.clone() else { return };
+        let Some(deps) = self.deps.clone() else {
+            return;
+        };
+        let Some(handle) = self.app_handle.clone() else {
+            return;
+        };
         if self.test_running {
             return;
         }
@@ -914,8 +1004,12 @@ impl CompanionState {
     }
 
     pub(super) fn run_single_test(&mut self, name: &'static str, goal: String, mode: TestMode) {
-        let Some(deps) = self.deps.clone() else { return };
-        let Some(handle) = self.app_handle.clone() else { return };
+        let Some(deps) = self.deps.clone() else {
+            return;
+        };
+        let Some(handle) = self.app_handle.clone() else {
+            return;
+        };
         if self.test_running {
             return;
         }
@@ -933,7 +1027,6 @@ impl CompanionState {
     }
 }
 
-
 pub fn view(s: &CompanionState, cx: &mut Cx<CompanionState>) -> El {
     let k = zinc_kit();
     let scheme = rusty_glass::material3::Seed::new(Color::srgb(0x003B_82F6))
@@ -946,7 +1039,11 @@ pub fn view(s: &CompanionState, cx: &mut Cx<CompanionState>) -> El {
     let voice_btn = rusty_glass::components::Button::new(
         &scheme,
         "glass-voice",
-        if s.voice_ui.listening { "Mic On" } else { "Mic" },
+        if s.voice_ui.listening {
+            "Mic On"
+        } else {
+            "Mic"
+        },
     )
     .checked(s.voice_ui.listening)
     .on_press(|s: &mut CompanionState| {
@@ -1010,7 +1107,6 @@ pub fn view(s: &CompanionState, cx: &mut Cx<CompanionState>) -> El {
         .child(body)
 }
 
-
 /// Captures a live key chord when interactive shortcut recording is active.
 fn handle_key_capture(s: &mut CompanionState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     if !s.recording_hotkey {
@@ -1057,7 +1153,8 @@ fn handle_key_capture(s: &mut CompanionState, ev: &KeyEvent, _tx: &mut Tx) -> bo
         parts.push("Shift".to_string());
     }
     if parts.is_empty() {
-        s.hotkey_error = Some("Hold at least one modifier (Ctrl, Alt, or Shift) with the key".into());
+        s.hotkey_error =
+            Some("Hold at least one modifier (Ctrl, Alt, or Shift) with the key".into());
         return true;
     }
     parts.push(key_name);
@@ -1067,7 +1164,11 @@ fn handle_key_capture(s: &mut CompanionState, ev: &KeyEvent, _tx: &mut Tx) -> bo
 }
 
 /// Where the app lives while its window is closed.
-const TRAY: &str = if cfg!(target_os = "macos") { "menu bar" } else { "tray" };
+const TRAY: &str = if cfg!(target_os = "macos") {
+    "menu bar"
+} else {
+    "tray"
+};
 
 /// Handles closes that come from the system, such as Alt+F4, Cmd+W or the taskbar's Close window.
 fn handle_close_request(s: &mut CompanionState, _tx: &mut Tx) -> CloseResponse {
@@ -1082,27 +1183,39 @@ fn handle_close_request(s: &mut CompanionState, _tx: &mut Tx) -> CloseResponse {
 /// so the Windows taskbar and Alt-Tab switcher show the crisp MouseBot logo instead of a generic exe icon.
 #[cfg(windows)]
 pub(crate) fn apply_window_icon_to_hwnd(raw_hwnd: isize) {
-    use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, WM_SETICON,
+        ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SendMessageW, WM_SETICON,
     };
+    use windows::core::PCWSTR;
     unsafe {
         let hwnd = HWND(raw_hwnd as *mut _);
         if hwnd.0.is_null() {
             return;
         }
-        let Ok(hmod) = GetModuleHandleW(None) else { return };
+        let Ok(hmod) = GetModuleHandleW(None) else {
+            return;
+        };
         let res_id = PCWSTR(1usize as *const u16);
         if let Ok(sm) = LoadImageW(hmod, res_id, IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR) {
             if !sm.is_invalid() {
-                let _ = SendMessageW(hwnd, WM_SETICON, WPARAM(ICON_SMALL as usize), LPARAM(sm.0 as isize));
+                let _ = SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    WPARAM(ICON_SMALL as usize),
+                    LPARAM(sm.0 as isize),
+                );
             }
         }
         if let Ok(lg) = LoadImageW(hmod, res_id, IMAGE_ICON, 64, 64, LR_DEFAULTCOLOR) {
             if !lg.is_invalid() {
-                let _ = SendMessageW(hwnd, WM_SETICON, WPARAM(ICON_BIG as usize), LPARAM(lg.0 as isize));
+                let _ = SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    WPARAM(ICON_BIG as usize),
+                    LPARAM(lg.0 as isize),
+                );
             }
         }
     }
@@ -1110,8 +1223,8 @@ pub(crate) fn apply_window_icon_to_hwnd(raw_hwnd: isize) {
 
 #[cfg(windows)]
 fn apply_window_icon_from_exe() {
-    use windows::core::{w, PCWSTR};
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    use windows::core::{PCWSTR, w};
     unsafe {
         let hwnd = FindWindowW(PCWSTR::null(), w!("MouseBot")).unwrap_or_default();
         apply_window_icon_to_hwnd(hwnd.0 as isize);
@@ -1141,7 +1254,9 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
     let app = App::new(spec)
         .color_scheme(ColorScheme::Dark)
         .titlebar(Titlebar::new(34.0).controls(false))
-        .compositor(rusty_glass::GlassCompositor::new(|s: &CompanionState| &s.glass))
+        .compositor(rusty_glass::GlassCompositor::new(|s: &CompanionState| {
+            &s.glass
+        }))
         .on_key_capture(handle_key_capture)
         .on_close_request(handle_close_request);
     let handle = app.handle();
@@ -1166,7 +1281,9 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                     loop {
                         let seconds = start.elapsed().as_secs_f32();
                         intro.update(move |s, _| s.intro_seconds = seconds);
-                        if seconds >= 1.45 { break; }
+                        if seconds >= 1.45 {
+                            break;
+                        }
                         tokio::time::sleep(Duration::from_millis(16)).await;
                     }
                 });
@@ -1186,21 +1303,39 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                     tokio::time::sleep(Duration::from_secs(15)).await;
                     let kind = ProviderKind::Antigravity;
                     let cfg = auth_deps.config.read().clone();
-                    if cfg.provider != kind || auth_deps.harness.status().running { continue; }
+                    if cfg.provider != kind || auth_deps.harness.status().running {
+                        continue;
+                    }
                     let id = cfg.account_id(&kind);
-                    let fresh = mousebot_providers::discovery::discover_provider(kind.clone(), false).await;
-                    if fresh.signed_in.is_none() { continue; }
+                    let fresh =
+                        mousebot_providers::discovery::discover_provider(kind.clone(), false).await;
+                    if fresh.signed_in.is_none() {
+                        continue;
+                    }
                     auth_handle.update(move |s, _| {
-                        if s.connecting.is_some() || s.live_status.running || s.cfg_snapshot.provider != kind
-                            || s.cfg_snapshot.account_id(&kind) != id { return; }
-                        let Some(old) = s.providers.iter_mut().find(|p| p.kind == kind) else { return };
-                        if old.signed_in == fresh.signed_in && old.account_email == fresh.account_email {return;}
+                        if s.connecting.is_some()
+                            || s.live_status.running
+                            || s.cfg_snapshot.provider != kind
+                            || s.cfg_snapshot.account_id(&kind) != id
+                        {
+                            return;
+                        }
+                        let Some(old) = s.providers.iter_mut().find(|p| p.kind == kind) else {
+                            return;
+                        };
+                        if old.signed_in == fresh.signed_in
+                            && old.account_email == fresh.account_email
+                        {
+                            return;
+                        }
                         *old = fresh;
                         s.connection_note = None;
                         s.reset_session();
                         if let Some(deps) = &s.deps {
                             let engine = deps.harness.providers.for_account(id);
-                            deps.runtime.spawn(async move { engine.disconnect(&kind).await; });
+                            deps.runtime.spawn(async move {
+                                engine.disconnect(&kind).await;
+                            });
                         }
                         s.trigger_provider_discovery(true);
                     });
@@ -1219,13 +1354,17 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
             probe_deps.runtime.spawn(async move {
                 let quick = probe_all_providers(false).await;
                 probe_handle.update(move |s, _| {
-                    if s.discovery_version != 0 { return; }
+                    if s.discovery_version != 0 {
+                        return;
+                    }
                     s.providers = quick;
                     s.discovering_providers = false;
                 });
                 let live = probe_all_providers(true).await;
                 probe_handle.update(move |s, _| {
-                    if s.discovery_version != 0 { return; }
+                    if s.discovery_version != 0 {
+                        return;
+                    }
                     s.providers = live;
                 });
             });
@@ -1236,7 +1375,10 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
             let trace_rt = trace_deps.runtime.clone();
             trace_rt.spawn(async move {
                 let mut rx = trace_deps.harness.traces.subscribe();
-                while !matches!(rx.recv().await, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                while !matches!(
+                    rx.recv().await,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed)
+                ) {
                     while rx.try_recv().is_ok() {}
                     trace_handle.update(|s, _| s.sync_from_live());
                 }
@@ -1263,8 +1405,12 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                         .swap(false, Ordering::SeqCst)
                         | pulse_deps.instance.open_requested();
 
-                    if open_req { pulse_handle.open(); }
-                    if (running || listening) && !was_active { crate::notch::wake(); }
+                    if open_req {
+                        pulse_handle.open();
+                    }
+                    if (running || listening) && !was_active {
+                        crate::notch::wake();
+                    }
                     let pulse_voice = pulse_deps.voice.ui_state();
                     let next = (pulse_voice.ready, pulse_voice.last_error.clone());
                     let voice_changed = voice_state.as_ref() != Some(&next);
@@ -1274,7 +1420,9 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                         pulse_handle.update(move |s, _| {
                             s.live_status = pulse_deps_status;
                             s.voice_ui = pulse_voice;
-                            if !running && was_running { s.sync_from_live(); }
+                            if !running && was_running {
+                                s.sync_from_live();
+                            }
                         });
                     }
                     was_active = running || listening;
@@ -1293,15 +1441,25 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
     state.tab = tab;
     match screen {
         "welcome" => state.setup_page = Some(0),
-        "setup" => {state.setup_page = Some(1); state.voice_ui.ready = false; state.voice_ui.listening = false;}
+        "setup" => {
+            state.setup_page = Some(1);
+            state.voice_ui.ready = false;
+            state.voice_ui.listening = false;
+        }
         "ready" => state.setup_page = Some(2),
         "fresh" => {
             state.setup_page = Some(2);
-            for p in &mut state.providers {p.installed = false; p.signed_in = None;}
+            for p in &mut state.providers {
+                p.installed = false;
+                p.signed_in = None;
+            }
         }
         "home" => state.runs.clear(),
         "details" => state.details = true,
-        "providers" => { state.tab = ActiveTab::Models; state.settings_page = 3; }
+        "providers" => {
+            state.tab = ActiveTab::Models;
+            state.settings_page = 3;
+        }
         "add-provider" => {
             state.tab = ActiveTab::Models;
             state.settings_page = 3;
@@ -1311,13 +1469,25 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
         "accounts" => {
             state.tab = ActiveTab::Models;
             state.settings_page = 3;
-            state.cfg_snapshot.add_account(ProviderKind::Codex, "Work", "gpt-6-luna")?;
-            if let Some(p) = state.providers.iter_mut().find(|p| p.kind == ProviderKind::Codex) {
+            state
+                .cfg_snapshot
+                .add_account(ProviderKind::Codex, "Work", "gpt-6-luna")?;
+            if let Some(p) = state
+                .providers
+                .iter_mut()
+                .find(|p| p.kind == ProviderKind::Codex)
+            {
                 p.signed_in = Some(false);
             }
         }
-        "updates" => { state.tab = ActiveTab::Models; state.settings_page = 4; }
-        "controls" => { state.tab = ActiveTab::Models; state.settings_page = 2; }
+        "updates" => {
+            state.tab = ActiveTab::Models;
+            state.settings_page = 4;
+        }
+        "controls" => {
+            state.tab = ActiveTab::Models;
+            state.settings_page = 2;
+        }
         "byok" => {
             state.tab = ActiveTab::Models;
             state.settings_page = 0;
@@ -1325,7 +1495,10 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
             state.cfg_snapshot.model = "gpt-5.4-mini".into();
             state.model_edit = TextEdit::new("gpt-5.4-mini");
         }
-        "voice" => { state.tab = ActiveTab::Models; state.settings_page = 1; }
+        "voice" => {
+            state.tab = ActiveTab::Models;
+            state.settings_page = 1;
+        }
         _ => {}
     }
     let w_pt = 1180.0f32;
@@ -1359,7 +1532,10 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
         )
         .srgb_blend(core.srgb_blend());
         painter
-            .paint(&scene, &mut Target::with_stride(&mut bgra, px_w, px_h, stride))
+            .paint(
+                &scene,
+                &mut Target::with_stride(&mut bgra, px_w, px_h, stride),
+            )
             .map_err(|e| anyhow::anyhow!("Rune CpuPainter failed: {:?}", e))?;
     }
 
@@ -1418,12 +1594,21 @@ mod tests {
     #[test]
     fn closing_only_hides_to_tray_when_enabled_and_recoverable() {
         assert!(runtime(true).state.hide_to_tray(true));
-        assert!(!runtime(false).state.hide_to_tray(true), "off by default: close still quits");
-        assert!(!runtime(true).state.hide_to_tray(false), "never hide without a tray icon to return from");
+        assert!(
+            !runtime(false).state.hide_to_tray(true),
+            "off by default: close still quits"
+        );
+        assert!(
+            !runtime(true).state.hide_to_tray(false),
+            "never hide without a tray icon to return from"
+        );
 
         let mut detached = CompanionState::preview_demo();
         detached.cfg_snapshot.close_to_tray = true;
-        assert!(!detached.hide_to_tray(true), "nothing to hide without a window");
+        assert!(
+            !detached.hide_to_tray(true),
+            "nothing to hide without a window"
+        );
     }
 
     #[test]

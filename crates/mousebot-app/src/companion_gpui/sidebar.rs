@@ -101,12 +101,11 @@ pub(super) fn render_sidebar(
 
     let mut runs_col = col().w_full().gap(px(3.));
     if s.runs.is_empty() {
-        runs_col = runs_col.child(
-            div()
-                .px(px(8.))
-                .py(px(6.))
-                .child(text("No recent runs", 11.5, p.faint)),
-        );
+        runs_col = runs_col.child(div().px(px(8.)).py(px(6.)).child(text(
+            "No recent runs",
+            11.5,
+            p.faint,
+        )));
     } else {
         for run in s.runs.iter().rev().take(24) {
             let rid = run.run_id.clone();
@@ -241,30 +240,22 @@ pub(super) fn render_sidebar(
         })
         .hover(|d| d.bg(rgba(0xFFFFFF18)))
         .cursor_pointer()
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.start_recording_hotkey(super::HotkeyTarget::Mic, cx)
-        }))
+        .on_click(
+            cx.listener(|this, _, _, cx| this.start_recording_hotkey(super::HotkeyTarget::Mic, cx)),
+        )
         .child(
             row()
                 .gap(px(8.))
                 .items_center()
-                .child(icon(
-                    Icon::Mic,
-                    14.,
-                    if rec_mic { p.blue } else { p.muted },
-                ))
+                .child(icon(Icon::Mic, 14., if rec_mic { p.blue } else { p.muted }))
                 .child(
                     col()
                         .flex_1()
                         .min_w(px(0.))
                         .gap(px(1.))
                         .child(
-                            bold(
-                                hotkey_text,
-                                11.5,
-                                if rec_mic { p.blue } else { p.ink },
-                            )
-                            .truncate(),
+                            bold(hotkey_text, 11.5, if rec_mic { p.blue } else { p.ink })
+                                .truncate(),
                         )
                         .child(text(hotkey_sub, 9.5, p.faint)),
                 ),

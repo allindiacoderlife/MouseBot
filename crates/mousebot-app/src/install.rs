@@ -16,11 +16,9 @@ const TINYASR_GZ_URL: &str =
 const TINYASR_EST_BYTES: u64 = 38 * 1024 * 1024;
 
 const SILERO_VAD_NAME: &str = "silero_vad.onnx";
-const SILERO_VAD_URL: &str =
-    "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx";
+const SILERO_VAD_URL: &str = "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx";
 const SILERO_VAD_SIZE: u64 = 2_204_103;
-const SILERO_VAD_HASH: &str =
-    "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31";
+const SILERO_VAD_HASH: &str = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31";
 
 type PinnedFile = (&'static str, &'static str, u64, &'static str);
 
@@ -96,12 +94,7 @@ fn gguf_model_file(model: SpeechModel) -> PinnedFile {
             255_076_352,
             "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29",
         ),
-        SpeechModel::TinyAsr => (
-            TINYASR_MODEL_NAME,
-            TINYASR_GZ_URL,
-            TINYASR_EST_BYTES,
-            "",
-        ),
+        SpeechModel::TinyAsr => (TINYASR_MODEL_NAME, TINYASR_GZ_URL, TINYASR_EST_BYTES, ""),
     }
 }
 
@@ -145,7 +138,10 @@ pub fn configure(cfg: &mut VoiceConfig, dir: &Path, model: SpeechModel) {
     if model == SpeechModel::TinyAsr {
         let tzf_dir = tinyasr_folder().unwrap_or_else(|_| dir.to_path_buf());
         cfg.transcribe_dll_path.clear();
-        cfg.stt_model_path = tzf_dir.join(TINYASR_MODEL_NAME).to_string_lossy().into_owned();
+        cfg.stt_model_path = tzf_dir
+            .join(TINYASR_MODEL_NAME)
+            .to_string_lossy()
+            .into_owned();
         cfg.vad_model_path = tzf_dir.join(SILERO_VAD_NAME).to_string_lossy().into_owned();
     } else {
         cfg.transcribe_dll_path = dir.join(TRANSCRIBE_LIB).to_string_lossy().into_owned();
@@ -238,7 +234,10 @@ pub async fn download(dir: &Path, model: SpeechModel, mut progress: impl FnMut(u
 
     let client = build_client()?;
     tokio::fs::create_dir_all(dir).await?;
-    let files: Vec<PinnedFile> = RUNTIME.into_iter().chain([gguf_model_file(model)]).collect();
+    let files: Vec<PinnedFile> = RUNTIME
+        .into_iter()
+        .chain([gguf_model_file(model)])
+        .collect();
     let total = files.iter().map(|f| f.2).sum::<u64>();
     let mut received = 0;
     let mut percent = 0;
@@ -288,13 +287,20 @@ async fn download_tinyasr_pack(dir: &Path, mut progress: impl FnMut(u8)) -> Resu
     let vad_dest = dir.join(SILERO_VAD_NAME);
     if !vad_dest.is_file() {
         let vad_part = dir.join("silero_vad.onnx.part");
-        let mut resp = client.get(SILERO_VAD_URL).send().await?.error_for_status()?;
+        let mut resp = client
+            .get(SILERO_VAD_URL)
+            .send()
+            .await?
+            .error_for_status()?;
         let mut file = tokio::fs::File::create(&vad_part).await?;
         let mut digest = Sha256::new();
         let mut count = 0u64;
         while let Some(bytes) = resp.chunk().await? {
             count += bytes.len() as u64;
-            ensure!(count <= SILERO_VAD_SIZE, "Unexpected size for silero_vad.onnx");
+            ensure!(
+                count <= SILERO_VAD_SIZE,
+                "Unexpected size for silero_vad.onnx"
+            );
             digest.update(&bytes);
             file.write_all(&bytes).await?;
             progress(((count * 10) / SILERO_VAD_SIZE) as u8);
@@ -341,7 +347,11 @@ async fn download_and_gunzip_tzf(dir: &Path, mut progress: impl FnMut(u8)) -> Re
     let gz_part = dir.join("en-ru-uk.tzf.gz.part");
     let tzf_part = dir.join("en-ru-uk.tzf.part");
 
-    let mut resp = client.get(TINYASR_GZ_URL).send().await?.error_for_status()?;
+    let mut resp = client
+        .get(TINYASR_GZ_URL)
+        .send()
+        .await?
+        .error_for_status()?;
     let total = resp.content_length().unwrap_or(TINYASR_EST_BYTES).max(1);
     let mut file = tokio::fs::File::create(&gz_part).await?;
     let mut count = 0u64;

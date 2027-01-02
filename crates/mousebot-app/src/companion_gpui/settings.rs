@@ -1,17 +1,11 @@
 use gpui_liquid_glass::{
     ActionButton, ButtonStyle, Choice, Palette, Picker, Slider, Switch, Tabs,
     components::{bold, col, gap, row, text},
-    gpui::{
-        component::input::Input,
-        prelude::*,
-        *,
-    },
+    gpui::{component::input::Input, prelude::*, *},
     surfaces::panel,
 };
 use mousebot_core::{NotchMode, ProviderKind, ReasoningEffort};
-use mousebot_providers::{
-    ModelInfo, ProviderStatus, discovery::fallback_models,
-};
+use mousebot_providers::{ModelInfo, ProviderStatus, discovery::fallback_models};
 
 use super::GpuiCompanion;
 use crate::companion::{SpeechModel, self_mic_matches};
@@ -65,7 +59,11 @@ pub(super) fn render_settings(
             col()
                 .gap(px(2.))
                 .child(bold("Settings", 18., p.ink))
-                .child(text("Choose how MouseBot works on this computer.", 12.5, p.muted)),
+                .child(text(
+                    "Choose how MouseBot works on this computer.",
+                    12.5,
+                    p.muted,
+                )),
         )
         .child(
             row()
@@ -263,21 +261,19 @@ fn render_model_page(
             .items_center()
             .child(render_provider_controls(s, pr, "selected", cx))
             .child(text(
-                s.connection_note
-                    .clone()
-                    .unwrap_or_else(|| {
-                        if pr.signed_in == Some(true) {
-                            pr.account_email
-                                .clone()
-                                .unwrap_or_else(|| "Signed in and ready on this computer.".into())
-                        } else if pr.signed_in == Some(false) {
-                            "Sign in to connect your account.".into()
-                        } else if pr.installed {
-                            "Installed. Manage access in the provider window.".into()
-                        } else {
-                            "Follow the setup guide, then refresh models.".into()
-                        }
-                    }),
+                s.connection_note.clone().unwrap_or_else(|| {
+                    if pr.signed_in == Some(true) {
+                        pr.account_email
+                            .clone()
+                            .unwrap_or_else(|| "Signed in and ready on this computer.".into())
+                    } else if pr.signed_in == Some(false) {
+                        "Sign in to connect your account.".into()
+                    } else if pr.installed {
+                        "Installed. Manage access in the provider window.".into()
+                    } else {
+                        "Follow the setup guide, then refresh models.".into()
+                    }
+                }),
                 11.5,
                 p.muted,
             ))
@@ -320,7 +316,12 @@ fn render_byok_section(
 ) -> impl IntoElement {
     let is_local = s.cfg_snapshot.provider.is_local();
     let (key_label, key_input, url_input, is_openai) = match s.cfg_snapshot.provider {
-        ProviderKind::OpenAiByok => ("OpenAI API Key", Some(&s.openai_key_input), &s.openai_url_input, true),
+        ProviderKind::OpenAiByok => (
+            "OpenAI API Key",
+            Some(&s.openai_key_input),
+            &s.openai_url_input,
+            true,
+        ),
         ProviderKind::AnthropicByok => (
             "Anthropic API Key",
             Some(&s.anthropic_key_input),
@@ -329,7 +330,12 @@ fn render_byok_section(
         ),
         ProviderKind::Ollama => ("", None, &s.ollama_url_input, false),
         ProviderKind::LlamaCpp => ("", None, &s.llamacpp_url_input, false),
-        _ => ("Gemini API Key", Some(&s.gemini_key_input), &s.gemini_url_input, false),
+        _ => (
+            "Gemini API Key",
+            Some(&s.gemini_key_input),
+            &s.gemini_url_input,
+            false,
+        ),
     };
 
     let mut presets = row().w_full().flex_wrap().gap(px(6.)).items_center();
@@ -351,11 +357,7 @@ fn render_byok_section(
         };
         let prov = s.cfg_snapshot.provider.clone();
         for (lbl, url) in preset_list {
-            let active = url_input
-                .read(cx)
-                .value()
-                .trim()
-                .eq_ignore_ascii_case(url);
+            let active = url_input.read(cx).value().trim().eq_ignore_ascii_case(url);
             let target = (*url).to_string();
             let prov2 = prov.clone();
             presets = presets.child(
@@ -446,7 +448,11 @@ fn render_byok_section(
                         p.muted,
                     )
                 } else {
-                    text("Keys and URL overrides save automatically on blur or Save.", 11.5, p.muted)
+                    text(
+                        "Keys and URL overrides save automatically on blur or Save.",
+                        11.5,
+                        p.muted,
+                    )
                 }),
         )
 }
@@ -477,9 +483,7 @@ fn render_voice_page(
             ActionButton::new(
                 SharedString::from(format!("mic-{idx}")),
                 dev.clone(),
-                cx.listener(move |this, _, _, cx| {
-                    this.select_microphone(Some(dev_c.clone()), cx)
-                }),
+                cx.listener(move |this, _, _, cx| this.select_microphone(Some(dev_c.clone()), cx)),
             )
             .style(if sel {
                 ButtonStyle::Filled
@@ -517,8 +521,12 @@ fn render_voice_page(
     );
 
     let install_card = if let Some(pct) = s.installing {
-        text(format!("Installing {} · {pct}%", s.speech_model.label()), 12.5, p.ink)
-            .into_any_element()
+        text(
+            format!("Installing {} · {pct}%", s.speech_model.label()),
+            12.5,
+            p.ink,
+        )
+        .into_any_element()
     } else if !s.speech_installed {
         row()
             .gap(px(10.))
@@ -540,8 +548,12 @@ fn render_voice_page(
             })
             .into_any_element()
     } else {
-        text(format!("{} is ready on this computer.", s.speech_model.label()), 12., p.muted)
-            .into_any_element()
+        text(
+            format!("{} is ready on this computer.", s.speech_model.label()),
+            12.,
+            p.muted,
+        )
+        .into_any_element()
     };
 
     col()
@@ -635,8 +647,16 @@ fn render_controls_page(
         "notch-style-tabs",
         p,
         [
-            ("Compact", s.cfg_snapshot.notch_mode == NotchMode::Compact, 0usize),
-            ("Detailed", s.cfg_snapshot.notch_mode == NotchMode::Detailed, 1usize),
+            (
+                "Compact",
+                s.cfg_snapshot.notch_mode == NotchMode::Compact,
+                0usize,
+            ),
+            (
+                "Detailed",
+                s.cfg_snapshot.notch_mode == NotchMode::Detailed,
+                1usize,
+            ),
         ],
         false,
         cx.listener(|this, &idx: &usize, _, cx| {
@@ -1172,7 +1192,11 @@ fn render_providers_page(
                 .bg(rgba(0x00000044))
                 .items_center()
                 .gap(px(12.))
-                .child(div().w(px(160.)).child(bold(pr.label.clone(), 12.5, p.ink).truncate()))
+                .child(
+                    div()
+                        .w(px(160.))
+                        .child(bold(pr.label.clone(), 12.5, p.ink).truncate()),
+                )
                 .child(div().w(px(86.)).child(text(status, 11., p.muted)))
                 .child(
                     div().flex_1().min_w(px(0.)).child(

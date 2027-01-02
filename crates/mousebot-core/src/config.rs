@@ -355,43 +355,51 @@ fn default_voice_paths() -> [String; 3] {
 /// Speech library, speech model and voice detector.
 #[cfg(windows)]
 fn default_voice_paths() -> [String; 3] {
-        let local_app_data = std::env::var("LOCALAPPDATA")
-            .unwrap_or_else(|_| r"C:\Users\alish\AppData\Local".to_string());
-        let pack = PathBuf::from(&local_app_data).join(r"MouseBot-Computer\voice-0.6");
-        let cohere_pack = pack.join("cohere-transcribe-2.0-nano-Q4_K_M.gguf");
-        let moonshine_pack = pack.join("moonshine-streaming-medium-Q8_0.gguf");
-        let legacy_model = pack.join("nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf");
-        let vad = pack.join("silero_vad.onnx");
-        let dll = pack.join("transcribe.dll");
-        let pack_runtime = dll.is_file() && vad.is_file() && pack.join("onnxruntime.dll").is_file();
-        let installed =
-            pack_runtime && (cohere_pack.is_file() || moonshine_pack.is_file() || legacy_model.is_file());
-        let candidates = [
+    let local_app_data = std::env::var("LOCALAPPDATA")
+        .unwrap_or_else(|_| r"C:\Users\alish\AppData\Local".to_string());
+    let pack = PathBuf::from(&local_app_data).join(r"MouseBot-Computer\voice-0.6");
+    let cohere_pack = pack.join("cohere-transcribe-2.0-nano-Q4_K_M.gguf");
+    let moonshine_pack = pack.join("moonshine-streaming-medium-Q8_0.gguf");
+    let legacy_model = pack.join("nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf");
+    let vad = pack.join("silero_vad.onnx");
+    let dll = pack.join("transcribe.dll");
+    let pack_runtime = dll.is_file() && vad.is_file() && pack.join("onnxruntime.dll").is_file();
+    let installed = pack_runtime
+        && (cohere_pack.is_file() || moonshine_pack.is_file() || legacy_model.is_file());
+    let candidates = [
             r"C:\AppsNew\LocalJarvis\.venv\Lib\site-packages\transcribe_cpp_native\_native\transcribe.dll".to_string(),
             r"C:\AppsNew\LocalJarvis\.runtime\verify\Lib\site-packages\transcribe_cpp_native\_native\transcribe.dll".to_string(),
             format!(r"{local_app_data}\Handy\transcribe.dll"),
         ];
-        let transcribe_dll_path = candidates
-            .iter()
-            .find(|p| std::path::Path::new(p).is_file())
-            .cloned()
-            .unwrap_or_else(|| candidates[2].clone());
-        let stt_model_path = if let Some(cohere) = find_cohere_2_nano() {
-            cohere
-        } else if let Some(ms) = find_moonshine_medium() {
-            ms
-        } else if let Some(q8) = find_handy_q8_nemotron() {
-            q8
-        } else if installed && legacy_model.is_file() {
-            legacy_model.to_string_lossy().into_owned()
+    let transcribe_dll_path = candidates
+        .iter()
+        .find(|p| std::path::Path::new(p).is_file())
+        .cloned()
+        .unwrap_or_else(|| candidates[2].clone());
+    let stt_model_path = if let Some(cohere) = find_cohere_2_nano() {
+        cohere
+    } else if let Some(ms) = find_moonshine_medium() {
+        ms
+    } else if let Some(q8) = find_handy_q8_nemotron() {
+        q8
+    } else if installed && legacy_model.is_file() {
+        legacy_model.to_string_lossy().into_owned()
+    } else {
+        cohere_pack.to_string_lossy().into_owned()
+    };
+    [
+        if pack_runtime {
+            dll.to_string_lossy().into_owned()
         } else {
-            cohere_pack.to_string_lossy().into_owned()
-        };
-        [
-            if pack_runtime { dll.to_string_lossy().into_owned() } else { transcribe_dll_path },
-            stt_model_path,
-            if pack_runtime { vad.to_string_lossy().into_owned() } else { r"C:\AppsNew\LocalJarvis\models\silero_vad.onnx".to_string() },
-        ]
+            transcribe_dll_path
+        },
+        stt_model_path,
+        if pack_runtime {
+            vad.to_string_lossy().into_owned()
+        } else {
+            r"C:\AppsNew\LocalJarvis\models\silero_vad.onnx".to_string()
+        },
+    ]
 }
 
 impl Default for VoiceConfig {
@@ -436,7 +444,11 @@ impl SpeechModel {
     ];
 
     pub fn from_path(path: &str) -> Self {
-        let name = path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase();
+        let name = path
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(path)
+            .to_ascii_lowercase();
         if name.ends_with(".tzf") || name.contains("tinyasr") {
             Self::TinyAsr
         } else if name.contains("cohere") {
@@ -529,8 +541,9 @@ pub fn find_cohere_2_nano() -> Option<String> {
         }
     }
     let profile = std::env::var("USERPROFILE").ok()?;
-    let snapshots = PathBuf::from(profile)
-        .join(r".cache\huggingface\hub\models--handy-computer--cohere-transcribe-2.0-nano-gguf\snapshots");
+    let snapshots = PathBuf::from(profile).join(
+        r".cache\huggingface\hub\models--handy-computer--cohere-transcribe-2.0-nano-gguf\snapshots",
+    );
     let entries = std::fs::read_dir(snapshots).ok()?;
     for entry in entries.flatten() {
         for fname in [
@@ -560,7 +573,8 @@ pub fn find_moonshine_medium() -> Option<String> {
             }
         }
     }
-    let snapshots = huggingface_snapshots("models--handy-computer--moonshine-streaming-medium-gguf")?;
+    let snapshots =
+        huggingface_snapshots("models--handy-computer--moonshine-streaming-medium-gguf")?;
     let entries = std::fs::read_dir(snapshots).ok()?;
     for entry in entries.flatten() {
         let candidate = entry.path().join("moonshine-streaming-medium-Q8_0.gguf");
@@ -572,7 +586,14 @@ pub fn find_moonshine_medium() -> Option<String> {
 }
 
 fn huggingface_snapshots(repo: &str) -> Option<PathBuf> {
-    Some(crate::paths::home_dir()?.join(".cache").join("huggingface").join("hub").join(repo).join("snapshots"))
+    Some(
+        crate::paths::home_dir()?
+            .join(".cache")
+            .join("huggingface")
+            .join("hub")
+            .join(repo)
+            .join("snapshots"),
+    )
 }
 
 pub fn moonshine_medium_installed() -> bool {
@@ -580,10 +601,13 @@ pub fn moonshine_medium_installed() -> bool {
 }
 
 fn find_handy_q8_nemotron() -> Option<String> {
-    let snapshots = huggingface_snapshots("models--handy-computer--nemotron-3.5-asr-streaming-0.6b-gguf")?;
+    let snapshots =
+        huggingface_snapshots("models--handy-computer--nemotron-3.5-asr-streaming-0.6b-gguf")?;
     let entries = std::fs::read_dir(snapshots).ok()?;
     for entry in entries.flatten() {
-        let candidate = entry.path().join("nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf");
+        let candidate = entry
+            .path()
+            .join("nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf");
         if candidate.is_file() {
             return Some(candidate.to_string_lossy().into_owned());
         }
@@ -770,15 +794,24 @@ impl AppConfig {
     }
 
     pub fn api(&self) -> &ByokConfig {
-        self.account(&self.provider).filter(|a| a.kind.is_byok()).map_or(&self.byok, |a| &a.api)
+        self.account(&self.provider)
+            .filter(|a| a.kind.is_byok())
+            .map_or(&self.byok, |a| &a.api)
     }
 
     pub fn save_model(&mut self) {
-        if let Some(a) = self.accounts.iter_mut().find(|a| a.kind == self.provider && a.selected) {
+        if let Some(a) = self
+            .accounts
+            .iter_mut()
+            .find(|a| a.kind == self.provider && a.selected)
+        {
             a.model = self.model.clone();
             a.effort = self.reasoning_effort;
         } else {
-            self.default_models.insert(self.provider.clone(), (self.model.clone(), self.reasoning_effort));
+            self.default_models.insert(
+                self.provider.clone(),
+                (self.model.clone(), self.reasoning_effort),
+            );
         }
     }
 
@@ -787,7 +820,9 @@ impl AppConfig {
         for a in self.accounts.iter_mut().filter(|a| a.kind == kind) {
             a.selected = Some(a.id) == id;
         }
-        let (model, effort) = self.account(&kind).map(|a| (a.model.clone(), a.effort))
+        let (model, effort) = self
+            .account(&kind)
+            .map(|a| (a.model.clone(), a.effort))
             .or_else(|| self.default_models.get(&kind).cloned())
             .unwrap_or((fallback.to_string(), self.reasoning_effort));
         self.provider = kind;
@@ -797,20 +832,36 @@ impl AppConfig {
 
     pub fn add_account(&mut self, kind: ProviderKind, name: &str, model: &str) -> Result<()> {
         let name = name.trim();
-        anyhow::ensure!(!name.is_empty() && name.chars().count() <= 40, "Enter a name of up to 40 characters.");
-        anyhow::ensure!(!name.eq_ignore_ascii_case("Default") && !self.accounts.iter()
-            .any(|a| a.kind == kind && a.name.eq_ignore_ascii_case(name)), "Choose another account name.");
+        anyhow::ensure!(
+            !name.is_empty() && name.chars().count() <= 40,
+            "Enter a name of up to 40 characters."
+        );
+        anyhow::ensure!(
+            !name.eq_ignore_ascii_case("Default")
+                && !self
+                    .accounts
+                    .iter()
+                    .any(|a| a.kind == kind && a.name.eq_ignore_ascii_case(name)),
+            "Choose another account name."
+        );
         let id = uuid::Uuid::new_v4();
         self.accounts.push(ProviderAccount {
-            id, name: name.into(), kind: kind.clone(), selected: false, model: model.into(),
-            effort: self.reasoning_effort, api: ByokConfig::default(),
+            id,
+            name: name.into(),
+            kind: kind.clone(),
+            selected: false,
+            model: model.into(),
+            effort: self.reasoning_effort,
+            api: ByokConfig::default(),
         });
         self.select_account(kind, Some(id), model);
         Ok(())
     }
 
     pub fn config_path() -> PathBuf {
-        crate::paths::config_root().join("MouseBot-Computer").join("config.json")
+        crate::paths::config_root()
+            .join("MouseBot-Computer")
+            .join("config.json")
     }
 
     pub fn load() -> Self {
@@ -819,7 +870,9 @@ impl AppConfig {
             if let Ok(mut cfg) = serde_json::from_str::<Self>(&raw) {
                 cfg.normalize_model_variant();
                 // Retire the original 24-round default for existing installations.
-                if cfg.max_steps == 24 { cfg.max_steps = 0; }
+                if cfg.max_steps == 24 {
+                    cfg.max_steps = 0;
+                }
                 // Upgrade legacy 512ms VAD silence (which chopped natural sentences mid-clause)
                 if cfg.voice.vad_silence_ms <= 512 {
                     cfg.voice.vad_silence_ms = 780;
@@ -845,7 +898,9 @@ impl AppConfig {
                     }
                 }
                 if cfg.provider == ProviderKind::OpenCode
-                    && cfg.model.eq_ignore_ascii_case("opencode/glm-5.3-flash-free")
+                    && cfg
+                        .model
+                        .eq_ignore_ascii_case("opencode/glm-5.3-flash-free")
                 {
                     cfg.model = "default".to_string();
                 }
@@ -864,10 +919,14 @@ impl AppConfig {
             ProviderKind::Antigravity if low.starts_with("gpt-") || low.is_empty() => {
                 self.model = "gemini-helium".to_string();
             }
-            ProviderKind::Codex if low.starts_with("gemini-") || low.starts_with("claude-") || low.is_empty() => {
+            ProviderKind::Codex
+                if low.starts_with("gemini-") || low.starts_with("claude-") || low.is_empty() =>
+            {
                 self.model = "gpt-6.3-astra".to_string();
             }
-            ProviderKind::Claude if low.starts_with("gemini-") || low.starts_with("gpt-") || low.is_empty() => {
+            ProviderKind::Claude
+                if low.starts_with("gemini-") || low.starts_with("gpt-") || low.is_empty() =>
+            {
                 self.model = "claude-sonnet-5-6".to_string();
             }
             _ => {}
@@ -935,7 +994,12 @@ impl AppConfig {
     }
 
     pub fn model_pill_label(&self) -> String {
-        format!("{} · {}", self.account(&self.provider).map_or(self.provider.short_name(), |a| a.name.as_str()), self.model_effort_label())
+        format!(
+            "{} · {}",
+            self.account(&self.provider)
+                .map_or(self.provider.short_name(), |a| a.name.as_str()),
+            self.model_effort_label()
+        )
     }
 }
 
@@ -948,15 +1012,20 @@ mod tests {
         let mut c = AppConfig::default();
         c.provider = ProviderKind::Codex;
         c.model = "gpt-6-luna".into();
-        c.add_account(ProviderKind::Codex, "Work", "gpt-6-astra").unwrap();
-        assert!(c.add_account(ProviderKind::Codex, "work", "duplicate").is_err());
+        c.add_account(ProviderKind::Codex, "Work", "gpt-6-astra")
+            .unwrap();
+        assert!(
+            c.add_account(ProviderKind::Codex, "work", "duplicate")
+                .is_err()
+        );
         let id = c.account_id(&ProviderKind::Codex);
         c.select_account(ProviderKind::Codex, None, "unused");
         assert_eq!(c.model, "gpt-6-luna");
         c.select_account(ProviderKind::Codex, id, "unused");
         assert_eq!(c.model, "gpt-6-astra");
         c.byok.openai_api_key = "default-only".into();
-        c.add_account(ProviderKind::OpenAiByok, "Gateway", "custom").unwrap();
+        c.add_account(ProviderKind::OpenAiByok, "Gateway", "custom")
+            .unwrap();
         let c: AppConfig = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert!(c.api().openai_api_key.is_empty());
         assert_eq!(c.account_id(&ProviderKind::Codex), id);
@@ -1012,7 +1081,10 @@ mod tests {
     #[test]
     fn speech_model_follows_the_configured_file() {
         for model in SpeechModel::ALL {
-            assert_eq!(SpeechModel::from_path(&format!(r"C:\gigaam\models\{}", model.file_name())), model);
+            assert_eq!(
+                SpeechModel::from_path(&format!(r"C:\gigaam\models\{}", model.file_name())),
+                model
+            );
         }
         assert_eq!(
             SpeechModel::from_path("nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf"),
@@ -1030,7 +1102,12 @@ mod tests {
     #[test]
     fn privacy_excluded_apps_block_password_managers_and_survive_old_configs() {
         let mut old = serde_json::to_value(AppConfig::default()).unwrap();
-        assert!(old.as_object_mut().unwrap().remove("excluded_apps").is_some());
+        assert!(
+            old.as_object_mut()
+                .unwrap()
+                .remove("excluded_apps")
+                .is_some()
+        );
         let cfg: AppConfig = serde_json::from_value(old).unwrap();
         assert!(cfg.is_app_excluded("1Password.exe", "Personal Vault"));
         assert!(cfg.is_app_excluded("Bitwarden.exe", ""));

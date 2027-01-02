@@ -3,11 +3,11 @@ use crate::harness::{
     chess_board_rect, is_chess_game_over, is_chess_move_number, is_chess_san_move,
 };
 use anyhow::{Result, ensure};
-use mousebot_uia::{Rect, UiSnapshot};
 use cozy_chess::{
     Board, Color, GameStatus, Move,
     util::{display_san_move, display_uci_move, parse_san_move},
 };
+use mousebot_uia::{Rect, UiSnapshot};
 use std::time::{Duration, Instant};
 
 pub(crate) fn requested(goal: &str) -> bool {

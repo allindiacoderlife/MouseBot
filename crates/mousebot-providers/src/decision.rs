@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -176,7 +176,10 @@ pub fn extract_decision(raw: &str) -> Result<AgentDecision> {
 
 fn is_placeholder_decision(dec: &AgentDecision) -> bool {
     match dec {
-        AgentDecision::Done { summary, .. } => matches!(summary.trim(), "" | "." | ".." | "..." | "…" | "<verified summary>"),
+        AgentDecision::Done { summary, .. } => matches!(
+            summary.trim(),
+            "" | "." | ".." | "..." | "…" | "<verified summary>"
+        ),
         AgentDecision::Steps { steps, .. } => steps.is_empty(),
     }
 }
@@ -206,7 +209,11 @@ fn parse_decision_value(val: &Value) -> Option<AgentDecision> {
         .filter(|s| !s.is_empty());
 
     // Batch multi-action steps: {"steps": [{"tool": "...", "args": {...}}, ...]}
-    if let Some(arr) = obj.get("steps").or_else(|| obj.get("actions")).and_then(|v| v.as_array()) {
+    if let Some(arr) = obj
+        .get("steps")
+        .or_else(|| obj.get("actions"))
+        .and_then(|v| v.as_array())
+    {
         let mut steps = Vec::new();
         for item in arr {
             if let Some(sobj) = item.as_object() {
@@ -247,7 +254,11 @@ fn parse_decision_value(val: &Value) -> Option<AgentDecision> {
         if tool == "done" || tool == "finish" {
             let summary = obj
                 .get("args")
-                .and_then(|a| a.get("summary").or_else(|| a.get("text")).or_else(|| a.get("message")))
+                .and_then(|a| {
+                    a.get("summary")
+                        .or_else(|| a.get("text"))
+                        .or_else(|| a.get("message"))
+                })
                 .or_else(|| obj.get("summary"))
                 .or_else(|| obj.get("text"))
                 .and_then(|v| v.as_str())
@@ -282,8 +293,15 @@ fn parse_decision_value(val: &Value) -> Option<AgentDecision> {
     }
 
     // An empty plan is valid: the model may hold back until a half-spoken request is clear.
-    if obj.get("steps").and_then(|v| v.as_array()).is_some_and(|a| a.is_empty()) {
-        return Some(AgentDecision::Steps { thought, steps: Vec::new() });
+    if obj
+        .get("steps")
+        .and_then(|v| v.as_array())
+        .is_some_and(|a| a.is_empty())
+    {
+        return Some(AgentDecision::Steps {
+            thought,
+            steps: Vec::new(),
+        });
     }
 
     None
@@ -356,7 +374,8 @@ mod tests {
 
     #[test]
     fn parses_single_batch_and_fenced_decisions() {
-        let d1 = extract_decision(r#"{"tool":"open_url","args":{"url":"https://youtube.com"}}"#).unwrap();
+        let d1 = extract_decision(r#"{"tool":"open_url","args":{"url":"https://youtube.com"}}"#)
+            .unwrap();
         match d1 {
             AgentDecision::Steps { steps, .. } => {
                 assert_eq!(steps.len(), 1);
@@ -412,10 +431,17 @@ mod tests {
     #[test]
     fn empty_plan_is_valid_but_never_hides_a_real_one() {
         let waiting = r#"{"thought":"Waiting to hear which file you mean.","steps":[]}"#;
-        assert!(matches!(extract_decision(waiting), Ok(AgentDecision::Steps { steps, .. }) if steps.is_empty()));
+        assert!(
+            matches!(extract_decision(waiting), Ok(AgentDecision::Steps { steps, .. }) if steps.is_empty())
+        );
         let mixed = format!(r#"{{"tool":"inspect","args":{{}}}} {waiting}"#);
-        assert!(matches!(extract_decision(&mixed), Ok(AgentDecision::Steps { steps, .. }) if steps.len() == 1));
-        assert!(matches!(extract_decision(r#"{"steps":[],"done":"Hi"}"#), Ok(AgentDecision::Done { .. })));
+        assert!(
+            matches!(extract_decision(&mixed), Ok(AgentDecision::Steps { steps, .. }) if steps.len() == 1)
+        );
+        assert!(matches!(
+            extract_decision(r#"{"steps":[],"done":"Hi"}"#),
+            Ok(AgentDecision::Done { .. })
+        ));
         assert!(extract_decision(r#"{"steps":[{"args":{}}]}"#).is_err());
     }
 }

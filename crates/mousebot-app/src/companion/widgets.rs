@@ -1,5 +1,5 @@
-use super::*;
 use super::theme::*;
+use super::*;
 
 pub(super) fn section_card(title: &str, content: El) -> El {
     col()
@@ -39,8 +39,7 @@ pub(super) fn pill_badge(label: &str, color: Color) -> El {
 }
 
 pub(super) fn code_block(content: &str, color: Color) -> El {
-    el()
-        .w_full()
+    el().w_full()
         .px(10.0)
         .py(8.0)
         .radius(6.0)
@@ -96,12 +95,21 @@ pub(crate) fn truncate(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
     } else {
-        format!("{}â€¦", s.chars().take(max.saturating_sub(1)).collect::<String>())
+        format!(
+            "{}â€¦",
+            s.chars().take(max.saturating_sub(1)).collect::<String>()
+        )
     }
 }
 
 pub(crate) fn self_mic_matches(configured: &Option<String>, candidate: Option<&str>) -> bool {
-    match (configured.as_deref().map(str::trim).filter(|s| !s.is_empty()), candidate) {
+    match (
+        configured
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+        candidate,
+    ) {
         (None, None) => true,
         (Some(a), Some(b)) => a == b,
         _ => false,
@@ -111,4 +119,3 @@ pub(crate) fn self_mic_matches(configured: &Option<String>, candidate: Option<&s
 pub(crate) fn short_model(m: &str) -> String {
     m.replace("gemini-4-", "").replace("gemini-", "")
 }
-

@@ -1,6 +1,6 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use libloading::Library;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
 
 pub const TRANSCRIBE_OK: c_int = 0;
@@ -134,28 +134,18 @@ type FnOpen = unsafe extern "C" fn(
     *mut *mut c_void,
 ) -> c_int;
 type FnClose = unsafe extern "C" fn(*mut c_void);
-type FnRun = unsafe extern "C" fn(
-    *mut c_void,
-    *const f32,
-    c_int,
-    *const TranscribeRunParams,
-) -> c_int;
+type FnRun =
+    unsafe extern "C" fn(*mut c_void, *const f32, c_int, *const TranscribeRunParams) -> c_int;
 type FnFullText = unsafe extern "C" fn(*mut c_void) -> *const c_char;
 type FnStreamBegin = unsafe extern "C" fn(
     *mut c_void,
     *const TranscribeRunParams,
     *const TranscribeStreamParams,
 ) -> c_int;
-type FnStreamFeed = unsafe extern "C" fn(
-    *mut c_void,
-    *const f32,
-    c_int,
-    *mut TranscribeStreamUpdate,
-) -> c_int;
-type FnStreamFinalize =
-    unsafe extern "C" fn(*mut c_void, *mut TranscribeStreamUpdate) -> c_int;
-type FnStreamGetText =
-    unsafe extern "C" fn(*mut c_void, *mut TranscribeStreamText) -> c_int;
+type FnStreamFeed =
+    unsafe extern "C" fn(*mut c_void, *const f32, c_int, *mut TranscribeStreamUpdate) -> c_int;
+type FnStreamFinalize = unsafe extern "C" fn(*mut c_void, *mut TranscribeStreamUpdate) -> c_int;
+type FnStreamGetText = unsafe extern "C" fn(*mut c_void, *mut TranscribeStreamText) -> c_int;
 type FnStreamReset = unsafe extern "C" fn(*mut c_void);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +198,11 @@ fn detect_model_family_and_label(model_path: &Path) -> (SttModelFamily, String) 
         };
         (SttModelFamily::MoonshineStreaming, label.to_string())
     } else if lower.contains("gigaam") {
-        let label = if lower.contains("v4") { "GigaAM v4" } else { "GigaAM" };
+        let label = if lower.contains("v4") {
+            "GigaAM v4"
+        } else {
+            "GigaAM"
+        };
         (SttModelFamily::GigaAm, label.to_string())
     } else if lower.contains("nemotron") {
         (
@@ -313,9 +307,17 @@ pub struct TranscribeEngine {
 unsafe impl Send for TranscribeEngine {}
 
 impl TranscribeEngine {
-    pub fn load(dll_path: &Path, model_path: &Path, n_threads: i32, use_vulkan: bool) -> Result<Self> {
+    pub fn load(
+        dll_path: &Path,
+        model_path: &Path,
+        n_threads: i32,
+        use_vulkan: bool,
+    ) -> Result<Self> {
         if !dll_path.is_file() {
-            return Err(anyhow!("Speech library not found at {}", dll_path.display()));
+            return Err(anyhow!(
+                "Speech library not found at {}",
+                dll_path.display()
+            ));
         }
         if !model_path.is_file() {
             return Err(anyhow!("STT model not found at {}", model_path.display()));
@@ -340,22 +342,57 @@ impl TranscribeEngine {
 
         unsafe {
             let fn_abi_size: FnAbiStructSize = *lib.get(b"transcribe_abi_struct_size\0")?;
-            verify_struct_size(fn_abi_size, "transcribe_model_load_params", TRANSCRIBE_ABI_MODEL_LOAD_PARAMS, std::mem::size_of::<TranscribeModelLoadParams>())?;
-            verify_struct_size(fn_abi_size, "transcribe_session_params", TRANSCRIBE_ABI_SESSION_PARAMS, std::mem::size_of::<TranscribeSessionParams>())?;
-            verify_struct_size(fn_abi_size, "transcribe_run_params", TRANSCRIBE_ABI_RUN_PARAMS, std::mem::size_of::<TranscribeRunParams>())?;
-            verify_struct_size(fn_abi_size, "transcribe_stream_params", TRANSCRIBE_ABI_STREAM_PARAMS, std::mem::size_of::<TranscribeStreamParams>())?;
-            verify_struct_size(fn_abi_size, "transcribe_stream_update", TRANSCRIBE_ABI_STREAM_UPDATE, std::mem::size_of::<TranscribeStreamUpdate>())?;
-            verify_struct_size(fn_abi_size, "transcribe_stream_text", TRANSCRIBE_ABI_STREAM_TEXT, std::mem::size_of::<TranscribeStreamText>())?;
+            verify_struct_size(
+                fn_abi_size,
+                "transcribe_model_load_params",
+                TRANSCRIBE_ABI_MODEL_LOAD_PARAMS,
+                std::mem::size_of::<TranscribeModelLoadParams>(),
+            )?;
+            verify_struct_size(
+                fn_abi_size,
+                "transcribe_session_params",
+                TRANSCRIBE_ABI_SESSION_PARAMS,
+                std::mem::size_of::<TranscribeSessionParams>(),
+            )?;
+            verify_struct_size(
+                fn_abi_size,
+                "transcribe_run_params",
+                TRANSCRIBE_ABI_RUN_PARAMS,
+                std::mem::size_of::<TranscribeRunParams>(),
+            )?;
+            verify_struct_size(
+                fn_abi_size,
+                "transcribe_stream_params",
+                TRANSCRIBE_ABI_STREAM_PARAMS,
+                std::mem::size_of::<TranscribeStreamParams>(),
+            )?;
+            verify_struct_size(
+                fn_abi_size,
+                "transcribe_stream_update",
+                TRANSCRIBE_ABI_STREAM_UPDATE,
+                std::mem::size_of::<TranscribeStreamUpdate>(),
+            )?;
+            verify_struct_size(
+                fn_abi_size,
+                "transcribe_stream_text",
+                TRANSCRIBE_ABI_STREAM_TEXT,
+                std::mem::size_of::<TranscribeStreamText>(),
+            )?;
 
             let fn_init_backends: FnInitBackends = *lib.get(b"transcribe_init_backends\0")?;
             let fn_version: FnVersion = *lib.get(b"transcribe_version\0")?;
             let fn_status_string: FnStatusString = *lib.get(b"transcribe_status_string\0")?;
-            let fn_load_init: FnModelLoadParamsInit = *lib.get(b"transcribe_model_load_params_init\0")?;
-            let fn_sess_init: FnSessionParamsInit = *lib.get(b"transcribe_session_params_init\0")?;
+            let fn_load_init: FnModelLoadParamsInit =
+                *lib.get(b"transcribe_model_load_params_init\0")?;
+            let fn_sess_init: FnSessionParamsInit =
+                *lib.get(b"transcribe_session_params_init\0")?;
             let fn_run_params_init: FnRunParamsInit = *lib.get(b"transcribe_run_params_init\0")?;
-            let fn_stream_params_init: FnStreamParamsInit = *lib.get(b"transcribe_stream_params_init\0")?;
-            let fn_stream_update_init: FnStreamUpdateInit = *lib.get(b"transcribe_stream_update_init\0")?;
-            let fn_stream_text_init: FnStreamTextInit = *lib.get(b"transcribe_stream_text_init\0")?;
+            let fn_stream_params_init: FnStreamParamsInit =
+                *lib.get(b"transcribe_stream_params_init\0")?;
+            let fn_stream_update_init: FnStreamUpdateInit =
+                *lib.get(b"transcribe_stream_update_init\0")?;
+            let fn_stream_text_init: FnStreamTextInit =
+                *lib.get(b"transcribe_stream_text_init\0")?;
             let fn_moonshine_ext_init: Option<FnMoonshineExtInit> = lib
                 .get::<FnMoonshineExtInit>(b"transcribe_moonshine_streaming_stream_ext_init\0")
                 .ok()
@@ -366,10 +403,7 @@ impl TranscribeEngine {
                 .map(|sym| *sym);
             let fn_open: FnOpen = *lib.get(b"transcribe_open\0")?;
             let fn_close: FnClose = *lib.get(b"transcribe_close\0")?;
-            let fn_run: Option<FnRun> = lib
-                .get::<FnRun>(b"transcribe_run\0")
-                .ok()
-                .map(|sym| *sym);
+            let fn_run: Option<FnRun> = lib.get::<FnRun>(b"transcribe_run\0").ok().map(|sym| *sym);
             let fn_full_text: Option<FnFullText> = lib
                 .get::<FnFullText>(b"transcribe_full_text\0")
                 .ok()
@@ -609,9 +643,12 @@ impl TranscribeEngine {
                 }
             }
 
-            self.moonshine_window.window_pcm.extend_from_slice(samples_16k);
+            self.moonshine_window
+                .window_pcm
+                .extend_from_slice(samples_16k);
             let frame_rms = {
-                let e: f32 = samples_16k.iter().map(|s| s * s).sum::<f32>() / samples_16k.len() as f32;
+                let e: f32 =
+                    samples_16k.iter().map(|s| s * s).sum::<f32>() / samples_16k.len() as f32;
                 e.sqrt()
             };
             if voiced {
@@ -662,7 +699,10 @@ impl TranscribeEngine {
                 16_000 // 1000ms @ 16kHz
             };
             let since_last = cur_len.saturating_sub(self.moonshine_window.last_decoded_len);
-            if voiced_len >= 5_120 && cur_len >= self.model_family.first_decode_len() && since_last >= cadence {
+            if voiced_len >= 5_120
+                && cur_len >= self.model_family.first_decode_len()
+                && since_last >= cadence
+            {
                 let pcm = self.moonshine_window.window_pcm.clone();
                 let decoded = self.run_oneshot(&pcm)?;
                 self.moonshine_window.active_text = decoded;
@@ -750,8 +790,10 @@ impl TranscribeEngine {
                 return Ok(String::new());
             }
             let text = if st.full_text_bytes > 0 {
-                let slice =
-                    std::slice::from_raw_parts(st.full_text as *const u8, st.full_text_bytes as usize);
+                let slice = std::slice::from_raw_parts(
+                    st.full_text as *const u8,
+                    st.full_text_bytes as usize,
+                );
                 String::from_utf8_lossy(slice).trim().to_string()
             } else {
                 CStr::from_ptr(st.full_text)
@@ -809,12 +851,31 @@ mod tests {
     #[test]
     fn model_family_comes_from_the_file_name() {
         for (file, family, label) in [
-            ("cohere-transcribe-2.0-nano-Q4_K_M.gguf", SttModelFamily::CohereTranscribe2, "Cohere Transcribe 2 Nano"),
-            ("cohere-transcribe-2.0-Q4_K_M.gguf", SttModelFamily::CohereTranscribe2, "Cohere Transcribe 2"),
-            ("gigaam-v4-e2e-rnnt-Q8_0.gguf", SttModelFamily::GigaAm, "GigaAM v4"),
-            ("moonshine-streaming-medium-Q8_0.gguf", SttModelFamily::MoonshineStreaming, "Moonshine Medium Streaming"),
+            (
+                "cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+                SttModelFamily::CohereTranscribe2,
+                "Cohere Transcribe 2 Nano",
+            ),
+            (
+                "cohere-transcribe-2.0-Q4_K_M.gguf",
+                SttModelFamily::CohereTranscribe2,
+                "Cohere Transcribe 2",
+            ),
+            (
+                "gigaam-v4-e2e-rnnt-Q8_0.gguf",
+                SttModelFamily::GigaAm,
+                "GigaAM v4",
+            ),
+            (
+                "moonshine-streaming-medium-Q8_0.gguf",
+                SttModelFamily::MoonshineStreaming,
+                "Moonshine Medium Streaming",
+            ),
         ] {
-            assert_eq!(detect_model_family_and_label(Path::new(file)), (family, label.to_string()));
+            assert_eq!(
+                detect_model_family_and_label(Path::new(file)),
+                (family, label.to_string())
+            );
         }
     }
 
@@ -827,7 +888,10 @@ mod tests {
         assert_eq!(std::mem::size_of::<TranscribeStreamParams>(), 24);
         assert_eq!(std::mem::size_of::<TranscribeStreamUpdate>(), 48);
         assert_eq!(std::mem::size_of::<TranscribeStreamText>(), 64);
-        assert_eq!(std::mem::size_of::<TranscribeMoonshineStreamingStreamExt>(), 24);
+        assert_eq!(
+            std::mem::size_of::<TranscribeMoonshineStreamingStreamExt>(),
+            24
+        );
         assert_eq!(std::mem::size_of::<TranscribeParakeetStreamExt>(), 24);
     }
 }

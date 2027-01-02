@@ -1,11 +1,11 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
+use fontdue::Font;
+use keyframe::ease;
+use keyframe::functions::{EaseInOutCubic, EaseInOutQuad, EaseInOutQuart, EaseOutCubic};
 use mousebot_agent::{AgentHarness, harness::Activity};
 use mousebot_core::{AppConfig, NotchMode, SteeringHub};
+use mousebot_cursor::typography::{advance, draw_text, inter};
 use mousebot_voice::VoiceEngine;
-use fontdue::Font;
-use mousebot_cursor::typography::{inter, advance, draw_text};
-use keyframe::ease;
-use keyframe::functions::{EaseInOutCubic, EaseInOutQuart, EaseInOutQuad, EaseOutCubic};
 use parking_lot::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -23,10 +23,10 @@ mod platform;
 
 #[cfg(target_os = "macos")]
 pub use platform::attach;
+use platform::{Window, ensure_timer, escape_down, hide, present, run_notch_window};
 pub use platform::{
     open_quick_prompt_window, rebind, rebind_quick_prompt, registered, release_shortcut, wake,
 };
-use platform::{ensure_timer, escape_down, hide, present, run_notch_window, Window};
 
 /// Sleek, compact MacBook-Pro–style Dynamic Notch dimensions (logical px, DPI-scaled cleanly).
 const IDLE_W: i32 = 166;
@@ -83,7 +83,9 @@ impl TrayCommand {
     }
 
     fn from_id(id: usize) -> Option<Self> {
-        [TrayCommand::Open, TrayCommand::Quit].into_iter().find(|c| c.id() == id)
+        [TrayCommand::Open, TrayCommand::Quit]
+            .into_iter()
+            .find(|c| c.id() == id)
     }
 
     /// Hands the request to the companion, which owns the app window and the exit path.
@@ -258,7 +260,9 @@ fn toggle_mic(hwnd: Window) {
         st.mic_until = Some(Instant::now() + Duration::from_millis(1400));
         if on {
             // DIVE2 §1: Trigger concurrent UIA, readiness, and network preparation on mic activation!
-            st.shared.hub.send(mousebot_core::SteerEvent::prepare_session(""));
+            st.shared
+                .hub
+                .send(mousebot_core::SteerEvent::prepare_session(""));
         } else {
             st.expanded_row = None;
         }
@@ -268,7 +272,9 @@ fn toggle_mic(hwnd: Window) {
 }
 
 fn trigger_dive_lens_point(hwnd: Window) {
-    let Some((x, y)) = mousebot_cursor::cursor_pos() else { return };
+    let Some((x, y)) = mousebot_cursor::cursor_pos() else {
+        return;
+    };
     if let Some(st) = state_slot().lock().as_mut() {
         let rev = LENS_REV.fetch_add(1, Ordering::Relaxed);
         let sel = st.shared.harness.lens.append_gesture(
@@ -309,7 +315,13 @@ fn toggle_notch_mode(hwnd: Window) {
     render_and_present(hwnd);
 }
 
-fn is_effective_compact(st: &NotchWindowState, running: bool, listening: bool, output_fresh: bool, cli_booting: bool) -> bool {
+fn is_effective_compact(
+    st: &NotchWindowState,
+    running: bool,
+    listening: bool,
+    output_fresh: bool,
+    cli_booting: bool,
+) -> bool {
     let pref_compact = st.shared.config.read().notch_mode == NotchMode::Compact;
     // Always use the sleek compact pill for passive background CLI cold-starts when idle!
     pref_compact || (cli_booting && !running && !listening && !output_fresh)
@@ -657,10 +669,7 @@ fn tick_notch_animation(hwnd: Window) {
         st.last_tick = Instant::now();
         let voice = st.shared.voice.ui_state();
         let live = st.shared.harness.status();
-        if live.running
-            && !mousebot_cursor::is_synthetic_escape_active()
-            && escape_down()
-        {
+        if live.running && !mousebot_cursor::is_synthetic_escape_active() && escape_down() {
             let _ = mousebot_cursor::emergency_release_all_inputs();
             st.shared.harness.lens.clear();
             st.shared.hub.request_cancel();
@@ -695,7 +704,12 @@ fn tick_notch_animation(hwnd: Window) {
                 || voice.rms_level > 0.014
                 || st.wave.iter().any(|&v| v > 0.18));
         let mic_feedback = st.mic_until.is_some_and(|end| Instant::now() < end);
-        st.expanded = mic_feedback || listening || live.running || output_active || cli_booting || st.expanded_row.is_some();
+        st.expanded = mic_feedback
+            || listening
+            || live.running
+            || output_active
+            || cli_booting
+            || st.expanded_row.is_some();
         let target = if st.expanded { 1.0 } else { 0.0 };
 
         // Critically damped spring for width/base expansion
@@ -720,7 +734,10 @@ fn tick_notch_animation(hwnd: Window) {
             output: &live.output_text,
             show_compact_output: compact && compact_output_visible,
             partial: voice.partial_transcript.trim(),
-            network_badge: live.offline_retry.as_deref().or(live.network_badge.as_deref()),
+            network_badge: live
+                .offline_retry
+                .as_deref()
+                .or(live.network_badge.as_deref()),
             cli_startup: cli_startup.as_deref(),
             speaking,
             compact,
@@ -730,7 +747,12 @@ fn tick_notch_animation(hwnd: Window) {
         let target_extra = if !st.expanded {
             0.0
         } else if compact {
-            compact_output_target_h(&live.output_text, compact_output_visible, st.font_reg, st.scale)
+            compact_output_target_h(
+                &live.output_text,
+                compact_output_visible,
+                st.font_reg,
+                st.scale,
+            )
         } else {
             target_extra_height(st.expanded_row, &rows, st.font_reg, st.scale)
         };
@@ -750,7 +772,8 @@ fn tick_notch_animation(hwnd: Window) {
             st.velocity = 0.0;
             st.extra_h = target_extra;
             st.extra_vel = 0.0;
-            let keep_ticking = mic_feedback || live.running
+            let keep_ticking = mic_feedback
+                || live.running
                 || listening
                 || cli_booting
                 || st.stop_flash_until.is_some_and(|u| Instant::now() < u)
@@ -787,7 +810,9 @@ fn resolve_speech_text(
 }
 
 fn flash_strength(since_start: f32, since_last: f32) -> f32 {
-    let t = (since_start / 0.18).min((1.95 - since_last) / 0.33).clamp(0., 1.);
+    let t = (since_start / 0.18)
+        .min((1.95 - since_last) / 0.33)
+        .clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
 
@@ -851,10 +876,14 @@ fn render_and_present(hwnd: Window) {
     let rows = NotchRows {
         speech: &speech,
         flash: live.action_flash.as_ref().and_then(|(start, last, label)| {
-            let strength = flash_strength(start.elapsed().as_secs_f32(), last.elapsed().as_secs_f32());
-            (strength > 0. && matches!(live.activity, Activity::Acting | Activity::Idle)
-                && !st.tracking_mouse && st.expanded_row.is_none()
-                && !st.shared.hub.is_cancelled()).then_some((label.as_str(), strength))
+            let strength =
+                flash_strength(start.elapsed().as_secs_f32(), last.elapsed().as_secs_f32());
+            (strength > 0.
+                && matches!(live.activity, Activity::Acting | Activity::Idle)
+                && !st.tracking_mouse
+                && st.expanded_row.is_none()
+                && !st.shared.hub.is_cancelled())
+            .then_some((label.as_str(), strength))
         }),
         activity: live.activity,
         clock: &live.output_clock,
@@ -865,14 +894,19 @@ fn render_and_present(hwnd: Window) {
         output: &live.output_text,
         show_compact_output: compact && compact_output_visible,
         partial: voice.partial_transcript.trim(),
-        network_badge: live.offline_retry.as_deref().or(live.network_badge.as_deref()),
+        network_badge: live
+            .offline_retry
+            .as_deref()
+            .or(live.network_badge.as_deref()),
         cli_startup: cli_startup.as_deref(),
         speaking,
         compact,
         running: live.running,
         listening,
     };
-    let flashing = st.stop_flash_until.is_some_and(|until| Instant::now() < until);
+    let flashing = st
+        .stop_flash_until
+        .is_some_and(|until| Instant::now() < until);
     let (glass, solid_black) = {
         let cfg = st.shared.config.read();
         (cfg.notch_glass, cfg.notch_black)
@@ -923,7 +957,10 @@ enum CompactPhase {
 fn resolve_compact_phase<'a>(rows: &'a NotchRows<'a>) -> (CompactPhase, &'a str, String) {
     // Active execution (Thinking / Acting / Reading / Verifying / Watching) always takes priority
     // over any background warm-up so the user sees live progress immediately.
-    if let Some(net) = rows.network_badge.filter(|s| s.starts_with("Offline - retrying")) {
+    if let Some(net) = rows
+        .network_badge
+        .filter(|s| s.starts_with("Offline - retrying"))
+    {
         return (CompactPhase::NetworkAlert, net, String::new());
     }
     if rows.running {
@@ -961,11 +998,13 @@ fn resolve_compact_phase<'a>(rows: &'a NotchRows<'a>) -> (CompactPhase, &'a str,
         };
     }
     if rows.speaking {
-        let sub = if !rows.speech.is_empty() && rows.speech != "Listening…" && rows.speech != "Stopped" {
-            rows.speech.to_string()
-        } else {
-            String::new()
-        };
+        let sub =
+            if !rows.speech.is_empty() && rows.speech != "Listening…" && rows.speech != "Stopped"
+            {
+                rows.speech.to_string()
+            } else {
+                String::new()
+            };
         return (CompactPhase::Speaking, "Speaking", sub);
     }
     if let Some(cli) = rows.cli_startup {
@@ -978,7 +1017,11 @@ fn resolve_compact_phase<'a>(rows: &'a NotchRows<'a>) -> (CompactPhase, &'a str,
         return (CompactPhase::Listening, "Listening", String::new());
     }
     if !rows.output.trim().is_empty() {
-        return (CompactPhase::Done, "Done", rows.output.trim().replace('\n', " "));
+        return (
+            CompactPhase::Done,
+            "Done",
+            rows.output.trim().replace('\n', " "),
+        );
     }
     (CompactPhase::Listening, "Muted", String::new())
 }
@@ -986,15 +1029,18 @@ fn resolve_compact_phase<'a>(rows: &'a NotchRows<'a>) -> (CompactPhase, &'a str,
 /// Smooth ping-pong cycle in `[0.0, 1.0]` driven by `keyframe::ease`.
 fn kf_ping_pong(t: f32) -> f32 {
     let p = t.rem_euclid(1.0);
-    if p < 0.5 {
-        p * 2.0
-    } else {
-        (1.0 - p) * 2.0
-    }
+    if p < 0.5 { p * 2.0 } else { (1.0 - p) * 2.0 }
 }
 
 /// Builds a smooth circular vector arc path centered at `(cx, cy)` with radius `r`.
-fn arc_path(cx: f32, cy: f32, r: f32, start_rad: f32, sweep_rad: f32, segments: usize) -> Option<tiny_skia::Path> {
+fn arc_path(
+    cx: f32,
+    cy: f32,
+    r: f32,
+    start_rad: f32,
+    sweep_rad: f32,
+    segments: usize,
+) -> Option<tiny_skia::Path> {
     let n = segments.max(4);
     let mut pb = PathBuilder::new();
     for i in 0..=n {
@@ -1028,7 +1074,11 @@ fn draw_mic(frame: &mut Pixmap, x: f32, y: f32, scale: f32, alpha: u8, on: bool)
         path.line_to(x + 6., y + 6.);
     }
     if let Some(p) = path.finish() {
-        let stroke = Stroke { width: 1.45, line_cap: LineCap::Round, ..Stroke::default() };
+        let stroke = Stroke {
+            width: 1.45,
+            line_cap: LineCap::Round,
+            ..Stroke::default()
+        };
         frame.stroke_path(&p, &paint, &stroke, tr, None);
     }
 }
@@ -1058,7 +1108,12 @@ fn draw_notch_header_buttons(
     let pcx = (px0 + px1) * 0.5;
     let pcy = (py0 + py1) * 0.5;
     if hovered_prompt {
-        paint.set_color(Color::from_rgba8(255, 255, 255, (alpha as u16 * 36 / 255) as u8));
+        paint.set_color(Color::from_rgba8(
+            255,
+            255,
+            255,
+            (alpha as u16 * 36 / 255) as u8,
+        ));
         if let Some(bg) = rounded_rect(px0, py0, px1 - px0, py1 - py0, 6.0) {
             frame.fill_path(&bg, &paint, FillRule::Winding, tr, None);
         }
@@ -1080,7 +1135,12 @@ fn draw_notch_header_buttons(
     let mcx = (mx0 + mx1) * 0.5;
     let mcy = (my0 + my1) * 0.5;
     if hovered_mode {
-        paint.set_color(Color::from_rgba8(255, 255, 255, (alpha as u16 * 36 / 255) as u8));
+        paint.set_color(Color::from_rgba8(
+            255,
+            255,
+            255,
+            (alpha as u16 * 36 / 255) as u8,
+        ));
         if let Some(bg) = rounded_rect(mx0, my0, mx1 - mx0, my1 - my0, 6.0) {
             frame.fill_path(&bg, &paint, FillRule::Winding, tr, None);
         }
@@ -1134,12 +1194,26 @@ fn paint_compact_notch(
     if ui.solid_black {
         paint.set_color(Color::BLACK);
         paint.anti_alias = true;
-        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+        frame.fill_path(
+            &body,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     } else {
         paint.set_color(Color::from_rgba8(24, 24, 26, 36));
         paint.anti_alias = true;
-        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
-        let rim_a = (58.0 * ui.highlights.clamp(0.0, 2.0)).clamp(0.0, 220.0).round() as u8;
+        frame.fill_path(
+            &body,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+        let rim_a = (58.0 * ui.highlights.clamp(0.0, 2.0))
+            .clamp(0.0, 220.0)
+            .round() as u8;
         paint.set_color(Color::from_rgba8(255, 255, 255, rim_a));
         frame.stroke_path(
             &body,
@@ -1327,7 +1401,12 @@ fn paint_compact_notch(
             if let Some(vp) = rounded_rect(gx0 + 3.0, cy - 5.5, 22.0, 11.0, 3.0) {
                 frame.stroke_path(&vp, &paint, &round_stroke(1.15), transform, None);
             }
-            let scan_x = ease(EaseInOutCubic, gx0 + 5.6, gx0 + 20.6, kf_ping_pong(sec * 0.72));
+            let scan_x = ease(
+                EaseInOutCubic,
+                gx0 + 5.6,
+                gx0 + 20.6,
+                kf_ping_pong(sec * 0.72),
+            );
             paint.set_color(Color::from_rgba8(242, 242, 246, alpha));
             if let Some(beam) = rounded_rect(scan_x, cy - 3.8, 1.8, 7.6, 0.9) {
                 frame.fill_path(&beam, &paint, FillRule::Winding, transform, None);
@@ -1340,7 +1419,9 @@ fn paint_compact_notch(
                 let p = kf_ping_pong(sec * 0.9 - i as f32 * 0.18);
                 let shade = ease(EaseInOutQuad, 92.0, 238.0, p) as u8;
                 paint.set_color(Color::from_rgba8(shade, shade, shade, alpha));
-                if let Some(bar) = rounded_rect(gx0 + 6.5 + i as f32 * 4.8, cy + 5.2 - bh, 2.6, bh, 1.1) {
+                if let Some(bar) =
+                    rounded_rect(gx0 + 6.5 + i as f32 * 4.8, cy + 5.2 - bh, 2.6, bh, 1.1)
+                {
                     frame.fill_path(&bar, &paint, FillRule::Winding, transform, None);
                 }
             }
@@ -1395,7 +1476,14 @@ fn paint_compact_notch(
     };
 
     // Primary bold monochrome label + subtle inline context + QuickPrompt + ModeToggle + Mic
-    draw_mic(&mut frame, text_right - 8., cy, scale, alpha, rows.listening);
+    draw_mic(
+        &mut frame,
+        text_right - 8.,
+        cy,
+        scale,
+        alpha,
+        rows.listening,
+    );
     draw_notch_header_buttons(
         &mut frame,
         lw,
@@ -1428,7 +1516,8 @@ fn paint_compact_notch(
             scale_rgb((248, 248, 252), alpha_f),
         );
 
-        let primary_w = mousebot_cursor::typography::measure_text(&shown_primary, primary_px, Some(fb));
+        let primary_w =
+            mousebot_cursor::typography::measure_text(&shown_primary, primary_px, Some(fb));
         let rem_w = max_text_w - primary_w - 8.0 * scale;
         let transcribing = rows.listening && !rows.partial.is_empty();
         let step_owned: String;
@@ -1460,7 +1549,14 @@ fn paint_compact_notch(
                     sub_px,
                     (text_x * scale + primary_w + 6.0 * scale) as i32,
                     baseline,
-                    scale_rgb(if transcribing { (195,195,201) } else { (156,156,164) }, alpha_f),
+                    scale_rgb(
+                        if transcribing {
+                            (195, 195, 201)
+                        } else {
+                            (156, 156, 164)
+                        },
+                        alpha_f,
+                    ),
                 );
             }
         }
@@ -1481,9 +1577,27 @@ fn paint_compact_notch(
         // Subtle monochrome "Copy" and "Hide" pills tucked top-right of the output drawer
         let (cx0, cy0, cx1, cy1) = compact_copy_button_bounds(lw);
         paint.set_color(Color::from_rgba8(
-            if ui.copied { 34 } else if ui.hovered_copy { 58 } else { 30 },
-            if ui.copied { 84 } else if ui.hovered_copy { 58 } else { 30 },
-            if ui.copied { 54 } else if ui.hovered_copy { 64 } else { 34 },
+            if ui.copied {
+                34
+            } else if ui.hovered_copy {
+                58
+            } else {
+                30
+            },
+            if ui.copied {
+                84
+            } else if ui.hovered_copy {
+                58
+            } else {
+                30
+            },
+            if ui.copied {
+                54
+            } else if ui.hovered_copy {
+                64
+            } else {
+                34
+            },
             out_a_u8,
         ));
         if let Some(pill) = rounded_rect(cx0, cy0, cx1 - cx0, cy1 - cy0, 6.0) {
@@ -1596,12 +1710,26 @@ fn paint_notch(
     if ui.solid_black {
         paint.set_color(Color::BLACK);
         paint.anti_alias = true;
-        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+        frame.fill_path(
+            &body,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     } else {
         paint.set_color(Color::from_rgba8(24, 24, 26, 36));
         paint.anti_alias = true;
-        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
-        let rim_a = (58.0 * ui.highlights.clamp(0.0, 2.0)).clamp(0.0, 220.0).round() as u8;
+        frame.fill_path(
+            &body,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+        let rim_a = (58.0 * ui.highlights.clamp(0.0, 2.0))
+            .clamp(0.0, 220.0)
+            .round() as u8;
         paint.set_color(Color::from_rgba8(255, 255, 255, rim_a));
         frame.stroke_path(
             &body,
@@ -1671,7 +1799,13 @@ fn paint_notch(
             let rx1 = if r == 0 { lw - 42.0 } else { lw - 10.0 };
             let bg_a = ((if is_exp { 36.0 } else { 22.0 }) * alpha_f) as u8;
             paint.set_color(Color::from_rgba8(255, 255, 255, bg_a));
-            if let Some(bg) = rounded_rect(rx0, y0 + 1.0, (rx1 - rx0).max(20.0), (y1 - y0 - 2.0).max(12.0), 10.0) {
+            if let Some(bg) = rounded_rect(
+                rx0,
+                y0 + 1.0,
+                (rx1 - rx0).max(20.0),
+                (y1 - y0 - 2.0).max(12.0),
+                10.0,
+            ) {
                 frame.fill_path(&bg, &paint, FillRule::Winding, transform, None);
             }
         }
@@ -1717,7 +1851,10 @@ fn paint_notch(
 
     // A steady monochrome label and motion signature remain visible even before the first token.
     // Surface first-time CLI cold-start status and degraded/offline internet distinctly!
-    let (phase_owned, active_row) = if let Some(net) = rows.network_badge.filter(|s| s.starts_with("Offline - retrying")) {
+    let (phase_owned, active_row) = if let Some(net) = rows
+        .network_badge
+        .filter(|s| s.starts_with("Offline - retrying"))
+    {
         (net.to_string(), 1usize)
     } else if rows.running {
         match rows.activity {
@@ -1746,7 +1883,11 @@ fn paint_notch(
     let phase = phase_owned.as_str();
     let face = bold.or(regular);
     let badge_w = 34. + mousebot_cursor::typography::measure_text(phase, 11. * scale, face) / scale;
-    let badge_x = if stop_active { lw - 96. - badge_w } else { lw - 70. - badge_w };
+    let badge_x = if stop_active {
+        lw - 96. - badge_w
+    } else {
+        lw - 70. - badge_w
+    };
     if !phase.is_empty() {
         paint.set_color(Color::from_rgba8(255, 255, 255, (32.0 * alpha_f) as u8));
         let badge = rounded_rect(badge_x, 9.5, badge_w, 21., 7.)?;
@@ -1755,32 +1896,62 @@ fn paint_notch(
         frame.stroke_path(
             &badge,
             &paint,
-            &Stroke { width: 0.9, ..Stroke::default() },
+            &Stroke {
+                width: 0.9,
+                ..Stroke::default()
+            },
             transform,
             None,
         );
         // One restrained progress glyph, with a different cadence for action and thought.
-        let turns = if rows.activity == Activity::Acting { 1.5 } else { 1. };
+        let turns = if rows.activity == Activity::Acting {
+            1.5
+        } else {
+            1.
+        };
         let angle = rows.seconds * turns * std::f32::consts::TAU;
         for i in 0..10 {
             let a = angle + i as f32 * std::f32::consts::TAU / 10.;
             let x = badge_x + 12.5 + 4.2 * a.cos();
             let y = 20. + 4.2 * a.sin();
             let tick = PathBuilder::from_circle(x, y, 0.96)?;
-            paint.set_color(Color::from_rgba8(244, 246, 250, ((70 + 18 * i) as f32 * alpha_f) as u8));
+            paint.set_color(Color::from_rgba8(
+                244,
+                246,
+                250,
+                ((70 + 18 * i) as f32 * alpha_f) as u8,
+            ));
             frame.fill_path(&tick, &paint, FillRule::Winding, transform, None);
         }
         if let Some(f) = face {
-            draw_text(&mut frame, f, phase, 11. * scale, ((badge_x + 23.) * scale) as i32,
-                (24. * scale) as i32, scale_rgb((244, 246, 250), alpha_f));
+            draw_text(
+                &mut frame,
+                f,
+                phase,
+                11. * scale,
+                ((badge_x + 23.) * scale) as i32,
+                (24. * scale) as i32,
+                scale_rgb((244, 246, 250), alpha_f),
+            );
         }
     }
 
     // Row 1: User spoken transcript / active goal (tail-truncated so newest spoken words stay in view)
     if let Some(f) = regular {
-        draw_mic(&mut frame, 103., g.row_y[0].0 + 14., scale, alpha, rows.listening);
+        draw_mic(
+            &mut frame,
+            103.,
+            g.row_y[0].0 + 14.,
+            scale,
+            alpha,
+            rows.listening,
+        );
         let text_x = 116.0;
-        let right = if phase.is_empty() { lw - 46. } else { badge_x - 10. };
+        let right = if phase.is_empty() {
+            lw - 46.
+        } else {
+            badge_x - 10.
+        };
         let max_w = (right - text_x - 14.).max(30.) * scale;
         let size = 13.0 * scale;
         let shown = if !rows.listening && !rows.running {
@@ -1791,14 +1962,22 @@ fn paint_notch(
             truncate_tail(rows.speech, f, size, max_w)
         };
         let col = if rows.listening && !rows.partial.is_empty() {
-            scale_rgb((195,195,201), alpha_f)
+            scale_rgb((195, 195, 201), alpha_f)
         } else if rows.speech.is_empty() {
             scale_rgb((138, 138, 146), alpha_f)
         } else {
             scale_rgb((246, 246, 249), alpha_f)
         };
         let baseline = (g.row_y[0].0 + 18.5) * scale;
-        draw_text(&mut frame, f, &shown, size, (text_x * scale) as i32, baseline as i32, col);
+        draw_text(
+            &mut frame,
+            f,
+            &shown,
+            size,
+            (text_x * scale) as i32,
+            baseline as i32,
+            col,
+        );
     }
 
     let row_specs = [
@@ -1826,7 +2005,14 @@ fn paint_notch(
                 tag_size,
                 (17.0 * scale) as i32,
                 ((cy + 3.6) * scale) as i32,
-                scale_rgb(if active { (239, 239, 241) } else { (148, 148, 154) }, alpha_f),
+                scale_rgb(
+                    if active {
+                        (239, 239, 241)
+                    } else {
+                        (148, 148, 154)
+                    },
+                    alpha_f,
+                ),
             );
         }
 
@@ -1836,14 +2022,29 @@ fn paint_notch(
             let has_time = r_idx == 3 && !content.is_empty() && !rows.clock.is_empty();
             let inset = if has_time { 78. } else { 18. };
             if has_time {
-                draw_text(&mut frame, f, rows.clock, 10.8 * scale, ((lw - 62.) * scale) as i32,
-                    ((cy + 3.8) * scale) as i32, scale_rgb((155, 165, 173), alpha_f));
+                draw_text(
+                    &mut frame,
+                    f,
+                    rows.clock,
+                    10.8 * scale,
+                    ((lw - 62.) * scale) as i32,
+                    ((cy + 3.8) * scale) as i32,
+                    scale_rgb((155, 165, 173), alpha_f),
+                );
             }
             let max_w = (lw - inset - content_x).max(60.0) * scale;
-            let size = if r_idx == 3 { 12.2 * scale } else { 11.6 * scale };
+            let size = if r_idx == 3 {
+                12.2 * scale
+            } else {
+                11.6 * scale
+            };
             let flat = content.trim().replace('\n', "  ");
             let display = if flat.is_empty() {
-                if active { format!("{phase}…") } else { "—".into() }
+                if active {
+                    format!("{phase}…")
+                } else {
+                    "—".into()
+                }
             } else {
                 truncate_head(&flat, f, size, max_w)
             };
@@ -1907,16 +2108,30 @@ fn paint_notch(
     if let Some((text, _)) = rows.flash {
         if let Some(f) = bold.or(regular) {
             let top = g.row_y[1].0;
-            let bottom = if rows.output.is_empty() { g.row_y[3].1 } else { g.row_y[2].1 };
+            let bottom = if rows.output.is_empty() {
+                g.row_y[3].1
+            } else {
+                g.row_y[2].1
+            };
             let cover = rounded_rect(6., top, lw - 12., bottom - top, 10.)?;
             paint.set_color(Color::from_rgba8(0, 0, 0, (strength * 255.) as u8));
             frame.fill_path(&cover, &paint, FillRule::Winding, transform, None);
             let size = 19. * scale;
             let title = truncate_head(text, f, size, (lw - 50.) * scale);
-            let width: f32 = title.chars().map(|c| advance(f.metrics(c, size).advance_width, size)).sum();
+            let width: f32 = title
+                .chars()
+                .map(|c| advance(f.metrics(c, size).advance_width, size))
+                .sum();
             let mut layer = Pixmap::new(w as u32, (36. * scale).ceil() as u32)?;
-            draw_text(&mut layer, f, &title, size, ((w - width) * 0.5) as i32,
-                (24. * scale) as i32, (246, 246, 248));
+            draw_text(
+                &mut layer,
+                f,
+                &title,
+                size,
+                ((w - width) * 0.5) as i32,
+                (24. * scale) as i32,
+                (246, 246, 248),
+            );
             let y = ((top + bottom) * 0.5 - 18. + (1. - strength) * 4.) * scale;
             let blur = (1. - strength) * 4. * scale;
             // A small, separable blur on the title only, never on the live controls.
@@ -1927,15 +2142,32 @@ fn paint_notch(
                     for (k, weight) in [0.06, 0.24, 0.40, 0.24, 0.06].into_iter().enumerate() {
                         let delta = ((k as f32 - 2.) * blur * 0.65).round() as i32;
                         let (dx, dy) = if horizontal { (delta, 0) } else { (0, delta) };
-                        layer.draw_pixmap(dx, dy, src.as_ref(), &PixmapPaint {
-                            opacity: weight, blend_mode: tiny_skia::BlendMode::Plus, ..Default::default()
-                        }, Transform::identity(), None);
+                        layer.draw_pixmap(
+                            dx,
+                            dy,
+                            src.as_ref(),
+                            &PixmapPaint {
+                                opacity: weight,
+                                blend_mode: tiny_skia::BlendMode::Plus,
+                                ..Default::default()
+                            },
+                            Transform::identity(),
+                            None,
+                        );
                     }
                 }
             }
-            frame.draw_pixmap(0, y.round() as i32, layer.as_ref(), &PixmapPaint {
-                opacity: strength, ..Default::default()
-            }, Transform::identity(), None);
+            frame.draw_pixmap(
+                0,
+                y.round() as i32,
+                layer.as_ref(),
+                &PixmapPaint {
+                    opacity: strength,
+                    ..Default::default()
+                },
+                Transform::identity(),
+                None,
+            );
         }
     }
     Some(frame)
@@ -1973,7 +2205,14 @@ fn compact_notch_prioritizes_cli_startup_speaking_and_active_phases() {
     let (p, lbl, _) = resolve_compact_phase(&base);
     assert!(p == CompactPhase::Listening && lbl == "Listening");
 
-    assert_eq!(resolve_compact_phase(&NotchRows { listening: false, ..base }).1, "Muted");
+    assert_eq!(
+        resolve_compact_phase(&NotchRows {
+            listening: false,
+            ..base
+        })
+        .1,
+        "Muted"
+    );
     let retry = NotchRows {
         running: true,
         activity: Activity::Thinking,
@@ -2012,20 +2251,43 @@ fn compact_notch_prioritizes_cli_startup_speaking_and_active_phases() {
 fn compact_output_drawer_expands_hides_and_reappears_on_new_output() {
     let t1 = Instant::now();
     // 1. Agent publishes first reply -> drawer expands
-    assert!(is_compact_output_visible("Calculator shows 100.", Some(t1), None));
+    assert!(is_compact_output_visible(
+        "Calculator shows 100.",
+        Some(t1),
+        None
+    ));
     assert!(compact_output_target_h("Calculator shows 100.", true, None, 1.0) >= 34.0);
 
     // 2. User reads and clicks Hide -> that output stays hidden
-    assert!(!is_compact_output_visible("Calculator shows 100.", Some(t1), Some(t1)));
-    assert_eq!(compact_output_target_h("Calculator shows 100.", false, None, 1.0), 0.0);
+    assert!(!is_compact_output_visible(
+        "Calculator shows 100.",
+        Some(t1),
+        Some(t1)
+    ));
+    assert_eq!(
+        compact_output_target_h("Calculator shows 100.", false, None, 1.0),
+        0.0
+    );
 
     // 3. Agent publishes a brand-new output -> drawer automatically re-expands with new output!
     let t2 = t1 + Duration::from_millis(50);
-    assert!(is_compact_output_visible("Opened YouTube and navigated to MrBeast.", Some(t2), Some(t1)));
+    assert!(is_compact_output_visible(
+        "Opened YouTube and navigated to MrBeast.",
+        Some(t2),
+        Some(t1)
+    ));
     // 4. Replacing an unhidden output stays visible immediately
-    assert!(is_compact_output_visible("New replacement output.", Some(t2), None));
+    assert!(is_compact_output_visible(
+        "New replacement output.",
+        Some(t2),
+        None
+    ));
     // 5. Cancellation notices never pop open a sticky output drawer
-    assert!(!is_compact_output_visible("Cancelled by user.", Some(t2), None));
+    assert!(!is_compact_output_visible(
+        "Cancelled by user.",
+        Some(t2),
+        None
+    ));
 }
 
 fn scale_rgb(rgb: (u8, u8, u8), a: f32) -> (u8, u8, u8) {
@@ -2085,7 +2347,10 @@ fn wrap_text_lines(
 ) -> Vec<String> {
     let measure = |s: &str| -> f32 {
         match font {
-            Some(f) => s.chars().map(|c| advance(f.metrics(c, size).advance_width, size)).sum(),
+            Some(f) => s
+                .chars()
+                .map(|c| advance(f.metrics(c, size).advance_width, size))
+                .sum(),
             None => s.chars().count() as f32 * (size * 0.55),
         }
     };
@@ -2218,17 +2483,43 @@ pub fn preview(path: &str) -> Result<()> {
     .ok_or_else(|| anyhow!("Could not paint notch"))?
     .save_png(path)?;
 
-    for (activity, name) in [(Activity::Thinking, "thinking"), (Activity::Acting, "acting"),
-        (Activity::Verifying, "verifying"), (Activity::Watching, "watching")] {
+    for (activity, name) in [
+        (Activity::Thinking, "thinking"),
+        (Activity::Acting, "acting"),
+        (Activity::Verifying, "verifying"),
+        (Activity::Watching, "watching"),
+    ] {
         let sample = NotchRows {
             flash: (activity == Activity::Acting).then_some(("Drawing the house", 1.)),
-            activity, running: true, output: "", clock: "", thinking: "",
-            tools: if activity == Activity::Watching { "Watching for changes…" } else { "Drawing the house…" },
+            activity,
+            running: true,
+            output: "",
+            clock: "",
+            thinking: "",
+            tools: if activity == Activity::Watching {
+                "Watching for changes…"
+            } else {
+                "Drawing the house…"
+            },
             ..rows
         };
-        paint_notch(1., 0., 1.5, &levels, &sample, None, None, false, false, false,
-            NotchUiFlags::default(), regular, bold).ok_or_else(|| anyhow!("Could not paint activity"))?
-            .save_png(format!("{}-{name}.png", path.trim_end_matches(".png")))?;
+        paint_notch(
+            1.,
+            0.,
+            1.5,
+            &levels,
+            &sample,
+            None,
+            None,
+            false,
+            false,
+            false,
+            NotchUiFlags::default(),
+            regular,
+            bold,
+        )
+        .ok_or_else(|| anyhow!("Could not paint activity"))?
+        .save_png(format!("{}-{name}.png", path.trim_end_matches(".png")))?;
     }
 
     // Render sleek monotone Compact Notch previews (including expandable/hideable output drawer!)
@@ -2341,9 +2632,23 @@ pub fn preview(path: &str) -> Result<()> {
         ),
     ];
     for (suffix, sample, eh) in compact_samples {
-        paint_notch(1.0, eh, 1.5, &levels, &sample, None, None, false, false, false, NotchUiFlags::default(), regular, bold)
-            .ok_or_else(|| anyhow!("Could not paint {suffix}"))?
-            .save_png(format!("{stem}-{suffix}.png"))?;
+        paint_notch(
+            1.0,
+            eh,
+            1.5,
+            &levels,
+            &sample,
+            None,
+            None,
+            false,
+            false,
+            false,
+            NotchUiFlags::default(),
+            regular,
+            bold,
+        )
+        .ok_or_else(|| anyhow!("Could not paint {suffix}"))?
+        .save_png(format!("{stem}-{suffix}.png"))?;
     }
 
     // Also render expanded Row 4 (Output) preview alongside for visual verification!

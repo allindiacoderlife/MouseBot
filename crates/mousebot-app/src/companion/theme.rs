@@ -1,9 +1,6 @@
 use rune::{Color, El, Icon, TextStyle, el};
 use rune_kit::Kit;
 
-
-
-
 // Crisp 16x16 minimal Lucide-style vector icons
 pub(super) static ICON_TIMELINE: Icon = Icon {
     name: "mousebot-timeline",
@@ -53,24 +50,51 @@ pub(super) static ICON_WIN_CLOSE: Icon = Icon {
 };
 
 // Extra-dark pure black canvas with a slightly lighter charcoal sidebar.
-pub(super) fn bg_void() -> Color { Color::srgb(0x000000) }
+pub(super) fn bg_void() -> Color {
+    Color::srgb(0x000000)
+}
 #[allow(dead_code)]
-pub(super) fn bg_sidebar() -> Color { Color::srgb(0x0C0C0E) }
-pub(super) fn bg_surface() -> Color { Color::srgb(0x09090B) }
-pub(super) fn bg_elevated() -> Color { Color::srgb(0x141417) }
-pub(super) fn bg_hover() -> Color { Color::srgb(0x1E1E22) }
-pub(super) fn bg_code() -> Color { Color::srgb(0x050507) }
-pub(super) fn border_subtle() -> Color { Color::srgb(0x1B1B1F) }
-pub(super) fn border_strong() -> Color { Color::srgb(0x2C2C32) }
-pub(super) fn text_primary() -> Color { Color::srgb(0xFAFAFA) }
-pub(super) fn text_muted() -> Color { Color::srgb(0xA4A4AC) }
-pub(super) fn text_dim() -> Color { Color::srgb(0x73737C) }
+pub(super) fn bg_sidebar() -> Color {
+    Color::srgb(0x0C0C0E)
+}
+pub(super) fn bg_surface() -> Color {
+    Color::srgb(0x09090B)
+}
+pub(super) fn bg_elevated() -> Color {
+    Color::srgb(0x141417)
+}
+pub(super) fn bg_hover() -> Color {
+    Color::srgb(0x1E1E22)
+}
+pub(super) fn bg_code() -> Color {
+    Color::srgb(0x050507)
+}
+pub(super) fn border_subtle() -> Color {
+    Color::srgb(0x1B1B1F)
+}
+pub(super) fn border_strong() -> Color {
+    Color::srgb(0x2C2C32)
+}
+pub(super) fn text_primary() -> Color {
+    Color::srgb(0xFAFAFA)
+}
+pub(super) fn text_muted() -> Color {
+    Color::srgb(0xA4A4AC)
+}
+pub(super) fn text_dim() -> Color {
+    Color::srgb(0x73737C)
+}
 
 pub(super) fn logo(size: f32) -> El {
     static IMAGE: std::sync::OnceLock<rune::Pixels> = std::sync::OnceLock::new();
-    let pixels = IMAGE.get_or_init(|| rune::Pixels::from_rgba(256, 256,
-        include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec()));
-    el().size(size,size).pixels(pixels)
+    let pixels = IMAGE.get_or_init(|| {
+        rune::Pixels::from_rgba(
+            256,
+            256,
+            include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec(),
+        )
+    });
+    el().size(size, size).pixels(pixels)
 }
 
 pub(super) fn inter_style(size: f32, weight: f32) -> TextStyle {
@@ -84,9 +108,20 @@ pub(super) fn glass_scheme() -> rusty_glass::material3::Scheme {
 pub(super) fn zinc_kit() -> Kit {
     let mut k = rune_theme_opencode::kit(true).clone();
     let ty = &mut k.ty;
-    for style in [&mut ty.ui, &mut ty.ui_medium, &mut ty.ui_compact, &mut ty.small,
-        &mut ty.small_medium, &mut ty.body, &mut ty.body_medium, &mut ty.text_small,
-        &mut ty.text_small_medium, &mut ty.text_xsmall, &mut ty.text_xsmall_medium, &mut ty.mono] {
+    for style in [
+        &mut ty.ui,
+        &mut ty.ui_medium,
+        &mut ty.ui_compact,
+        &mut ty.small,
+        &mut ty.small_medium,
+        &mut ty.body,
+        &mut ty.body_medium,
+        &mut ty.text_small,
+        &mut ty.text_small_medium,
+        &mut ty.text_xsmall,
+        &mut ty.text_xsmall_medium,
+        &mut ty.mono,
+    ] {
         *style = inter_style(style.size, style.weight).lh(style.line_height);
     }
     k.c.page = bg_void();
@@ -114,4 +149,3 @@ pub(super) fn zinc_kit() -> Kit {
     k.c.icon_accent = text_primary();
     k
 }
-

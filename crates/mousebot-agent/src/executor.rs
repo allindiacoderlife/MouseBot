@@ -1,19 +1,18 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use mousebot_core::{AppConfig, MemoryStore, SteeringHub};
+use mousebot_cursor::input::{draw_paced, mouse_drag_drop_tracked};
 use mousebot_cursor::{
-    apply_set_of_mark, candidates_to_number_annotations, capture_cv_region, capture_screenshot,
+    AnnotationItem, AppCatalog, BatchCursorScope, ClipboardContent, CursorAnimator, DragOptions,
+    EaseCurve, MouseButton, ScreenResolution, ScreenshotScope, WindowAction, apply_set_of_mark,
+    candidates_to_number_annotations, capture_cv_region, capture_screenshot,
     capture_screenshot_with_som, capture_snippet, capture_snippet_sized, clear_screen_annotations,
-    clipboard_read,
-    clipboard_write_files, clipboard_write_image_file, clipboard_write_text,
+    clipboard_read, clipboard_write_files, clipboard_write_image_file, clipboard_write_text,
     emergency_release_all_inputs, ensure_foreground_pointer_allowed, focus_window_by_hwnd,
     foreground_window_rect, format_som_legend, generate_arc_points, generate_ellipse_points,
     generate_star_points, hold_key, hover_point, manage_window_hwnd, mouse_click,
     mouse_drag_cancellable, mouse_scroll, relative_move, send_hotkey, show_screen_annotations,
     type_unicode_text, wait_for_visual_transition, wait_for_visual_transition_cancellable,
-    AnnotationItem, AppCatalog, BatchCursorScope, ClipboardContent, CursorAnimator, DragOptions,
-    EaseCurve, MouseButton, ScreenResolution, ScreenshotScope, WindowAction,
 };
-use mousebot_cursor::input::{mouse_drag_drop_tracked, draw_paced};
 use mousebot_providers::ChatImage;
 use mousebot_uia::{BrowserTab, UiNode, UiSnapshot, UiaChangeSignal, UiaEngine, WindowInfo};
 use serde_json::Value;
@@ -88,8 +87,19 @@ pub(crate) fn action_label(tool: &str) -> &'static str {
 pub(crate) fn action_caption(tool: &str, args: &Value) -> String {
     let arg = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let (verb, target) = match tool {
-        "open_url" => ("Opening", arg("url").split_once("://").map_or(arg("url"), |(_, s)| s)
-            .split(['/', '?', '#']).next().unwrap_or("").rsplit('@').next().unwrap_or("").trim_start_matches("www.")),
+        "open_url" => (
+            "Opening",
+            arg("url")
+                .split_once("://")
+                .map_or(arg("url"), |(_, s)| s)
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or("")
+                .rsplit('@')
+                .next()
+                .unwrap_or("")
+                .trim_start_matches("www."),
+        ),
         "open_app" => ("Opening", arg("app")),
         "switch_tab" => (
             "Switching to",
@@ -103,10 +113,16 @@ pub(crate) fn action_caption(tool: &str, args: &Value) -> String {
         "scroll" => ("Scrolling", arg("direction")),
         "hotkey" | "press" | "press_key" | "keypress" | "key" => ("Pressing", arg("keys")),
         "click" | "select" | "toggle" => (action_label(tool), arg("name")),
-        "clipboard_write" | "clipboard_copy_files" if args["paste"] == true => return "Pasting".into(),
+        "clipboard_write" | "clipboard_copy_files" if args["paste"] == true => {
+            return "Pasting".into();
+        }
         _ => return action_label(tool).into(),
     };
-    if target.is_empty() { action_label(tool).into() } else { format!("{verb} {}", short_label(target, 30)) }
+    if target.is_empty() {
+        action_label(tool).into()
+    } else {
+        format!("{verb} {}", short_label(target, 30))
+    }
 }
 
 impl ToolExecutor {
@@ -133,12 +149,18 @@ impl ToolExecutor {
         last_snap: Option<&UiSnapshot>,
         cfg: &AppConfig,
     ) -> Result<ExecutedAction> {
-        self.execute_observed(tool, args, last_snap, cfg, true, None).await
+        self.execute_observed(tool, args, last_snap, cfg, true, None)
+            .await
     }
 
     pub(crate) async fn execute_observed(
-        &self, tool: &str, args: &Value, last_snap: Option<&UiSnapshot>, cfg: &AppConfig,
-        observe_after: bool, cancel_hub: Option<SteeringHub>,
+        &self,
+        tool: &str,
+        args: &Value,
+        last_snap: Option<&UiSnapshot>,
+        cfg: &AppConfig,
+        observe_after: bool,
+        cancel_hub: Option<SteeringHub>,
     ) -> Result<ExecutedAction> {
         let started = Instant::now();
         let mut attached_image: Option<ChatImage> = None;
@@ -154,8 +176,8 @@ impl ToolExecutor {
         let mut uia_rev_rx = self.uia_signal.as_ref().map(|s| s.subscribe());
 
         let window = last_snap.map_or(0, |s| s.window.hwnd);
-        let has_dom_watch_args = matches!(tool, "wait" | "watch_dom")
-            && parse_dom_watch_spec(args, last_snap).is_some();
+        let has_dom_watch_args =
+            matches!(tool, "wait" | "watch_dom") && parse_dom_watch_spec(args, last_snap).is_some();
         let wait_until_change_arg = matches!(tool, "wait" | "watch_dom")
             && args
                 .get("until_change")
@@ -176,8 +198,7 @@ impl ToolExecutor {
         // 8x8 board crop on Chess.com/Lichess so background YouTube PiP videos or ads in the same
         // browser window NEVER trigger false CV wakeups!
         let cv_region = if matches!(tool, "wait" | "watch_dom") && wait_until_change_arg {
-            parse_explicit_cv_region(args)
-                .or_else(|| last_snap.and_then(chess_board_cv_region))
+            parse_explicit_cv_region(args).or_else(|| last_snap.and_then(chess_board_cv_region))
         } else {
             None
         };
@@ -217,20 +238,29 @@ impl ToolExecutor {
         let cue = |target: Option<(i32, i32)>, label: &str, ripple: bool| -> Result<()> {
             if let Some(c) = cursor {
                 let (x, y) = target.unwrap_or_else(|| action_anchor(last_snap));
-                anyhow::ensure!(c.glide_to(x, y, cfg.cursor_glide_ms, label, ripple), "Cancelled by user");
+                anyhow::ensure!(
+                    c.glide_to(x, y, cfg.cursor_glide_ms, label, ripple),
+                    "Cancelled by user"
+                );
             }
             Ok(())
         };
-        let focus = || last_snap.and_then(|s| s.nodes.iter()
-            .find(|n| n.has_focus && !n.rect.is_empty()).map(UiNode::center));
+        let focus = || {
+            last_snap.and_then(|s| {
+                s.nodes
+                    .iter()
+                    .find(|n| n.has_focus && !n.rect.is_empty())
+                    .map(UiNode::center)
+            })
+        };
         // Cues for non-spatial tools also run on the zero-model-turn path.
         // Skip cursor glide on `wait` / `watch_dom` so passive waits add 0ms latency and never
         // stall between `cv_baseline` capture and visual-change polling!
         if cursor.is_some() {
             match tool {
-                "open_app" | "open_url" | "switch_tab" | "open_path" | "list_windows" | "list_apps"
-                | "list_files" | "read_file" | "memory_search" | "memory_read" | "memory_save"
-                | "inspect" | "clear_annotations" => {
+                "open_app" | "open_url" | "switch_tab" | "open_path" | "list_windows"
+                | "list_apps" | "list_files" | "read_file" | "memory_search" | "memory_read"
+                | "memory_save" | "inspect" | "clear_annotations" => {
                     cue(None, &action_caption(tool, args), false)?;
                 }
                 "clipboard_read" | "clipboard_write" | "clipboard_copy_files" => {
@@ -238,14 +268,20 @@ impl ToolExecutor {
                 }
                 // Capture before showing a new cue, including full-screen and region snippets.
                 "screenshot" | "snippet" => {
-                    if let Some(c) = cursor { c.hide(); }
+                    if let Some(c) = cursor {
+                        c.hide();
+                    }
                 }
                 _ => {}
             }
         }
         match tool {
             "open_url" => {
-                let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let url = args
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
                 if url.is_empty() {
                     return Err(anyhow!("open_url requires non-empty 'url'"));
                 }
@@ -254,7 +290,9 @@ impl ToolExecutor {
                     .or_else(|| args.get("private"))
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-                let prev_title = last_snap.map(|s| s.window.title.clone()).unwrap_or_default();
+                let prev_title = last_snap
+                    .map(|s| s.window.title.clone())
+                    .unwrap_or_default();
                 let reused_tab = if !incognito {
                     if let Some(site_key) = reusable_tab_query_for_url(url, args) {
                         self.try_activate_existing_tab(&site_key, Some(url)).await
@@ -369,7 +407,9 @@ impl ToolExecutor {
                     } else if let Some(url) = fallback_url {
                         // 3. No open tab/window found -> open fallback URL cleanly and wait for
                         // the browser to take foreground so subsequent Ctrl+V/hotkeys never hit the old app!
-                        let prev_title = last_snap.map(|s| s.window.title.clone()).unwrap_or_default();
+                        let prev_title = last_snap
+                            .map(|s| s.window.title.clone())
+                            .unwrap_or_default();
                         summary = format!("Opening {}", short_label(raw_target, 22));
                         output = format!(
                             "No open '{}' tab found; {}",
@@ -409,7 +449,10 @@ impl ToolExecutor {
                     } else {
                         // Return all currently open browser tabs & windows so the LLM can pick immediately!
                         let mut open_tabs = Vec::new();
-                        for w in wins.iter().filter(|w| mousebot_uia::is_browser_process(&w.process_name)) {
+                        for w in wins
+                            .iter()
+                            .filter(|w| mousebot_uia::is_browser_process(&w.process_name))
+                        {
                             if let Ok(tabs) = self.uia.list_browser_tabs(w.hwnd).await {
                                 for t in tabs.into_iter().take(12) {
                                     open_tabs.push(format!("\"{}\"", short_label(&t.title, 32)));
@@ -432,7 +475,11 @@ impl ToolExecutor {
             }
 
             "open_app" => {
-                let app = args.get("app").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let app = args
+                    .get("app")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
                 let extra_args = args.get("args").and_then(|v| v.as_str());
                 if app.is_empty() {
                     return Err(anyhow!("open_app requires 'app'"));
@@ -466,8 +513,16 @@ impl ToolExecutor {
                     summary = format!("Opening {}", short_label(app, 22));
                     output = self.apps.launch_app(app, extra_args)?;
                     if observe_after {
-                        let wait_budget_ms = if is_slow_launch_app(&app_low) { 4500 } else { 1500 };
-                        let settle_after_ms = if is_slow_launch_app(&app_low) { 500 } else { 260 };
+                        let wait_budget_ms = if is_slow_launch_app(&app_low) {
+                            4500
+                        } else {
+                            1500
+                        };
+                        let settle_after_ms = if is_slow_launch_app(&app_low) {
+                            500
+                        } else {
+                            260
+                        };
                         let deadline = Instant::now() + Duration::from_millis(wait_budget_ms);
                         while Instant::now() < deadline {
                             if cancel_hub.as_ref().is_some_and(|h| h.is_cancelled()) {
@@ -478,10 +533,13 @@ impl ToolExecutor {
                                 if let Some(launched) = wins.into_iter().find(|w| {
                                     !w.title.is_empty()
                                         && (w.title.to_ascii_lowercase().contains(&app_low)
-                                            || w.process_name.to_ascii_lowercase().contains(&app_low))
+                                            || w.process_name
+                                                .to_ascii_lowercase()
+                                                .contains(&app_low))
                                 }) {
                                     let _ = manage_window_hwnd(launched.hwnd, WindowAction::Focus);
-                                    tokio::time::sleep(Duration::from_millis(settle_after_ms)).await;
+                                    tokio::time::sleep(Duration::from_millis(settle_after_ms))
+                                        .await;
                                     break;
                                 }
                             }
@@ -554,7 +612,10 @@ impl ToolExecutor {
 
             "read_file" => {
                 let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                let max_chars = args.get("max_chars").and_then(|v| v.as_u64()).unwrap_or(1500) as usize;
+                let max_chars = args
+                    .get("max_chars")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1500) as usize;
                 summary = format!("Reading {}", short_label(path, 22));
                 output = AppCatalog::read_file_preview(path, max_chars)?;
             }
@@ -566,7 +627,13 @@ impl ToolExecutor {
                     .into_iter()
                     .take(20)
                     .map(|w| {
-                        let flag = if w.is_foreground { "*FG* " } else if w.is_minimized { "[min] " } else { "" };
+                        let flag = if w.is_foreground {
+                            "*FG* "
+                        } else if w.is_minimized {
+                            "[min] "
+                        } else {
+                            ""
+                        };
                         format!("{}\"{}\" ({})", flag, w.title, w.process_name)
                     })
                     .collect::<Vec<_>>()
@@ -608,7 +675,8 @@ impl ToolExecutor {
                             .filter(|w| w.hwnd != 0)
                     })
                 } else if is_generic_browser {
-                    wins.into_iter().find(|w| is_web_browser_process(&w.process_name))
+                    wins.into_iter()
+                        .find(|w| is_web_browser_process(&w.process_name))
                 } else {
                     wins.into_iter().find(|w| {
                         !mousebot_uia::is_self_window(w)
@@ -617,7 +685,10 @@ impl ToolExecutor {
                     })
                 };
 
-                if target_opt.is_none() && is_generic_browser && action_str.eq_ignore_ascii_case("focus") {
+                if target_opt.is_none()
+                    && is_generic_browser
+                    && action_str.eq_ignore_ascii_case("focus")
+                {
                     summary = "Opening default browser".into();
                     output = AppCatalog::open_url("https://www.google.com/")?;
                     need_dom_refresh = true;
@@ -632,11 +703,18 @@ impl ToolExecutor {
                         "close" => WindowAction::Close,
                         _ => WindowAction::Focus,
                     };
-                    cue((!target.is_minimized && !target.rect.is_empty()).then(|| target.rect.center()),
-                        action_label(tool), false)?;
+                    cue(
+                        (!target.is_minimized && !target.rect.is_empty())
+                            .then(|| target.rect.center()),
+                        action_label(tool),
+                        false,
+                    )?;
                     manage_window_hwnd(target.hwnd, action)?;
                     summary = format!("{} \"{}\"", action_str, short_label(&target.title, 20));
-                    output = format!("Window action '{}' applied to \"{}\"", action_str, target.title);
+                    output = format!(
+                        "Window action '{}' applied to \"{}\"",
+                        action_str, target.title
+                    );
                     need_dom_refresh = true;
                     settle_ms = 24;
                 }
@@ -645,7 +723,10 @@ impl ToolExecutor {
             "click" => {
                 let id = args.get("id").and_then(|v| v.as_str());
                 let name = args.get("name").and_then(|v| v.as_str());
-                let double = args.get("double").and_then(|v| v.as_bool()).unwrap_or(false);
+                let double = args
+                    .get("double")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let right = args.get("right").and_then(|v| v.as_bool()).unwrap_or(false);
                 let explicit_xy = match (
                     args.get("x").and_then(|v| v.as_i64()),
@@ -655,7 +736,8 @@ impl ToolExecutor {
                     _ => None,
                 };
 
-                let mut matched_node: Option<&UiNode> = last_snap.and_then(|s| s.find_node(id, name));
+                let mut matched_node: Option<&UiNode> =
+                    last_snap.and_then(|s| s.find_node(id, name));
                 let number_hit = if matched_node.is_none() {
                     args.get("number")
                         .and_then(|v| v.as_u64())
@@ -665,12 +747,20 @@ impl ToolExecutor {
                 };
                 if matched_node.is_none() {
                     if let Some((_, ref cand)) = number_hit {
-                        matched_node = last_snap.and_then(|s| s.find_node(Some(&cand.element_id), None));
+                        matched_node =
+                            last_snap.and_then(|s| s.find_node(Some(&cand.element_id), None));
                     }
                 }
-                let explicit_xy = explicit_xy.or_else(|| number_hit.as_ref().map(|(_, c)| c.center()));
+                let explicit_xy =
+                    explicit_xy.or_else(|| number_hit.as_ref().map(|(_, c)| c.center()));
                 let target_label = matched_node
-                    .map(|n| if !n.name.is_empty() { n.name.clone() } else { n.id.clone() })
+                    .map(|n| {
+                        if !n.name.is_empty() {
+                            n.name.clone()
+                        } else {
+                            n.id.clone()
+                        }
+                    })
                     .or_else(|| name.map(|s| s.to_string()))
                     .or_else(|| id.map(|s| s.to_string()))
                     .unwrap_or_else(|| {
@@ -754,25 +844,36 @@ impl ToolExecutor {
                         match self.uia.invoke(&node.id).await {
                             Ok(res)
                                 if res.used_pattern
-                                    && !(is_chromium && res.message.contains("LegacyIAccessible")) =>
+                                    && !(is_chromium
+                                        && res.message.contains("LegacyIAccessible")) =>
                             {
                                 output = format!("{} (\"{}\")", res.message, node.name);
                             }
                             _ => {
-                                ensure_foreground_pointer_allowed(cfg.pointer_independent_mode, "click fallback")?;
+                                ensure_foreground_pointer_allowed(
+                                    cfg.pointer_independent_mode,
+                                    "click fallback",
+                                )?;
                                 let (cx, cy) = live_center;
                                 mouse_click(window, cx, cy, false, false)?;
-                                output = format!("Sent click to \"{}\" at ({},{})", node.name, cx, cy);
+                                output =
+                                    format!("Sent click to \"{}\" at ({},{})", node.name, cx, cy);
                             }
                         }
                     } else {
-                        ensure_foreground_pointer_allowed(cfg.pointer_independent_mode, "pointer click")?;
+                        ensure_foreground_pointer_allowed(
+                            cfg.pointer_independent_mode,
+                            "pointer click",
+                        )?;
                         let (cx, cy) = live_center;
                         mouse_click(window, cx, cy, right, double)?;
                         output = format!("Sent click to \"{}\" at ({},{})", node.name, cx, cy);
                     }
                 } else if let Some((cx, cy)) = explicit_xy {
-                    ensure_foreground_pointer_allowed(cfg.pointer_independent_mode, "coordinate click")?;
+                    ensure_foreground_pointer_allowed(
+                        cfg.pointer_independent_mode,
+                        "coordinate click",
+                    )?;
                     mouse_click(window, cx, cy, right, double)?;
                     output = format!("Sent click to ({},{})", cx, cy);
                 } else {
@@ -791,7 +892,10 @@ impl ToolExecutor {
                 let id = args.get("id").and_then(|v| v.as_str());
                 let name = args.get("name").and_then(|v| v.as_str());
                 let clear = args.get("clear").and_then(|v| v.as_bool()).unwrap_or(false);
-                let press_enter = args.get("press_enter").and_then(|v| v.as_bool()).unwrap_or(false);
+                let press_enter = args
+                    .get("press_enter")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
 
                 summary = format!("Typing \"{}\"", short_label(text, 18));
                 let matched_node = last_snap.and_then(|s| s.find_node(id, name));
@@ -807,7 +911,8 @@ impl ToolExecutor {
                     let (cx, cy) = node.center();
                     if cfg.animate_cursor {
                         if let Some(ref animator) = self.cursor {
-                            let ok = animator.glide_to(cx, cy, cfg.cursor_glide_ms, "Typing", false);
+                            let ok =
+                                animator.glide_to(cx, cy, cfg.cursor_glide_ms, "Typing", false);
                             if !ok {
                                 aborted_by_user = true;
                             }
@@ -842,7 +947,9 @@ impl ToolExecutor {
                 } else {
                     if clear && !value_set {
                         send_hotkey(SELECT_ALL)?;
-                        if text.is_empty() { send_hotkey("backspace")?; }
+                        if text.is_empty() {
+                            send_hotkey("backspace")?;
+                        }
                     }
                     if !value_set && !text.is_empty() {
                         type_unicode_text(text)?;
@@ -918,7 +1025,11 @@ impl ToolExecutor {
                 let node = last_snap
                     .and_then(|s| s.find_node(id, name))
                     .ok_or_else(|| anyhow!("expand target not found"))?;
-                summary = format!("{} \"{}\"", if expand { "Expanding" } else { "Collapsing" }, short_label(&node.name, 18));
+                summary = format!(
+                    "{} \"{}\"",
+                    if expand { "Expanding" } else { "Collapsing" },
+                    short_label(&node.name, 18)
+                );
                 cue(Some(node.center()), &summary, true)?;
                 match self.uia.expand(&node.id, expand).await {
                     Ok(res) if res.used_pattern => output = res.message,
@@ -949,9 +1060,8 @@ impl ToolExecutor {
                 // Hover-routed apps (Blender GHOST 3D viewport, Krita, Excalidraw, Figma, etc.)
                 // route shortcuts to whichever panel the pointer is hovering over — automatically
                 // hover the active viewport center inside BatchCursorScope if no explicit (x,y) was given.
-                let hover_xy = explicit_hover.or_else(|| {
-                    last_snap.and_then(|snap| viewport_hover_point(snap))
-                });
+                let hover_xy = explicit_hover
+                    .or_else(|| last_snap.and_then(|snap| viewport_hover_point(snap)));
                 summary = format!("Pressing {}", keys);
                 cue(hover_xy.or_else(focus), &summary, false)?;
                 if window != 0 {
@@ -1036,9 +1146,14 @@ impl ToolExecutor {
                     let center = explicit_xy.unwrap_or(((l + r) / 2, (t + b) / 2));
                     cue(Some(center), &summary, false)?;
                     mouse_scroll(fg_hwnd, center, dir, amount)?;
-                    output = format!("Sent scroll {} x{} at ({},{})", dir, amount, center.0, center.1);
+                    output = format!(
+                        "Sent scroll {} x{} at ({},{})",
+                        dir, amount, center.0, center.1
+                    );
                 } else {
-                    return Err(anyhow!("Scroll by element id/name requires an observed window"));
+                    return Err(anyhow!(
+                        "Scroll by element id/name requires an observed window"
+                    ));
                 }
                 need_dom_refresh = true;
                 settle_ms = 24;
@@ -1080,10 +1195,21 @@ impl ToolExecutor {
                         .unwrap_or_default(),
                     relative: req.relative,
                 };
-                cue(Some((req.fx, req.fy)), &format!("{} drag", req.button.label()), false)?;
-                let res = mouse_drag_cancellable(window, req.fx, req.fy, req.tx, req.ty, &opts, cursor, || {
-                    cancel_hub.as_ref().is_some_and(|h| h.is_cancelled())
-                });
+                cue(
+                    Some((req.fx, req.fy)),
+                    &format!("{} drag", req.button.label()),
+                    false,
+                )?;
+                let res = mouse_drag_cancellable(
+                    window,
+                    req.fx,
+                    req.fy,
+                    req.tx,
+                    req.ty,
+                    &opts,
+                    cursor,
+                    || cancel_hub.as_ref().is_some_and(|h| h.is_cancelled()),
+                );
                 if res.is_err() {
                     let _ = emergency_release_all_inputs();
                 }
@@ -1139,15 +1265,24 @@ impl ToolExecutor {
                 relative_move(window, dx, dy, duration_ms, easing, || {
                     cancel_hub.as_ref().is_some_and(|h| h.is_cancelled())
                 })?;
-                output = format!("Moved pointer relatively by ({:+},{:+}) over {}ms.", dx, dy, duration_ms);
+                output = format!(
+                    "Moved pointer relatively by ({:+},{:+}) over {}ms.",
+                    dx, dy, duration_ms
+                );
                 need_dom_refresh = false;
                 settle_ms = 16;
             }
 
             "drag_drop" => {
                 ensure_foreground_pointer_allowed(cfg.pointer_independent_mode, "drag_drop")?;
-                let from_id = args.get("from_id").or_else(|| args.get("id")).and_then(|v| v.as_str());
-                let from_name = args.get("from_name").or_else(|| args.get("name")).and_then(|v| v.as_str());
+                let from_id = args
+                    .get("from_id")
+                    .or_else(|| args.get("id"))
+                    .and_then(|v| v.as_str());
+                let from_name = args
+                    .get("from_name")
+                    .or_else(|| args.get("name"))
+                    .and_then(|v| v.as_str());
                 let from_node = last_snap.and_then(|s| s.find_node(from_id, from_name));
                 let (fx, fy) = if let Some(n) = from_node {
                     n.center()
@@ -1169,7 +1304,8 @@ impl ToolExecutor {
 
                 let (dst_hwnd, default_dst_xy) = if let Some(ref q) = to_window_q {
                     let wins = self.uia.list_windows().await?;
-                    let is_generic_browser = matches!(q.as_str(), "browser" | "my browser" | "web browser");
+                    let is_generic_browser =
+                        matches!(q.as_str(), "browser" | "my browser" | "web browser");
                     let target_win = wins
                         .iter()
                         .find(|w| {
@@ -1251,7 +1387,10 @@ impl ToolExecutor {
                     }
                 }
                 let paste = args.get("paste").and_then(|v| v.as_bool()).unwrap_or(false);
-                let as_image = args.get("as_image").and_then(|v| v.as_bool()).unwrap_or(false);
+                let as_image = args
+                    .get("as_image")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let single_img = paths.len() == 1 && {
                     let low = paths[0].to_ascii_lowercase();
                     low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg")
@@ -1291,10 +1430,8 @@ impl ToolExecutor {
                         need_dom_refresh = true;
                         settle_ms = 50;
                     }
-                    let names: Vec<String> = resolved
-                        .iter()
-                        .map(|p| p.display().to_string())
-                        .collect();
+                    let names: Vec<String> =
+                        resolved.iter().map(|p| p.display().to_string()).collect();
                     output = format!(
                         "Placed {} file(s) on the clipboard{}: {}",
                         resolved.len(),
@@ -1310,9 +1447,11 @@ impl ToolExecutor {
                 let strokes = parse_draw_strokes_args(args)?;
                 summary = format!("Drawing {} stroke(s)", strokes.len());
                 cue(strokes.iter().flatten().next().copied(), "Drawing", false)?;
-                let browser = last_snap.is_some_and(|s| is_chromium_or_browser(&s.window.process_name));
-                let drawn = draw_paced(window, &strokes, smooth, cursor, browser,
-                    || cancel_hub.as_ref().is_some_and(|hub| hub.is_cancelled()))?;
+                let browser =
+                    last_snap.is_some_and(|s| is_chromium_or_browser(&s.window.process_name));
+                let drawn = draw_paced(window, &strokes, smooth, cursor, browser, || {
+                    cancel_hub.as_ref().is_some_and(|hub| hub.is_cancelled())
+                })?;
                 output = format!("Drew {} smooth stroke(s) on canvas.", drawn);
                 need_dom_refresh = true;
                 settle_ms = 24;
@@ -1365,7 +1504,10 @@ impl ToolExecutor {
                     }
                     need_dom_refresh = true;
                     settle_ms = 24;
-                    output = format!("Copied {} chars to clipboard and pasted.", text.chars().count());
+                    output = format!(
+                        "Copied {} chars to clipboard and pasted.",
+                        text.chars().count()
+                    );
                 } else {
                     output = format!("Copied {} chars to the clipboard.", text.chars().count());
                 }
@@ -1387,10 +1529,7 @@ impl ToolExecutor {
                     .and_then(|v| v.as_u64())
                     .map(|v| v.clamp(240, 1920) as u32)
                     .unwrap_or(1920);
-                let attach = args
-                    .get("attach")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true);
+                let attach = args.get("attach").and_then(|v| v.as_bool()).unwrap_or(true);
                 let crop_mode = args
                     .get("crop")
                     .and_then(|v| v.as_str())
@@ -1463,11 +1602,17 @@ impl ToolExecutor {
                     "Snippet {}x{}{}",
                     shot.orig_width,
                     shot.orig_height,
-                    if res.copied_to_clipboard { " (copied)" } else { "" }
+                    if res.copied_to_clipboard {
+                        " (copied)"
+                    } else {
+                        ""
+                    }
                 );
                 let mut extra = Vec::new();
                 if res.copied_to_clipboard {
-                    extra.push("Copied crisp PNG image to the clipboard (ready to paste).".to_string());
+                    extra.push(
+                        "Copied crisp PNG image to the clipboard (ready to paste).".to_string(),
+                    );
                 }
                 if let Some(p) = res.saved_path {
                     extra.push(format!("Saved PNG to {p}."));
@@ -1490,8 +1635,14 @@ impl ToolExecutor {
                     shot.img_height.max(1),
                     extra.join(" ")
                 );
-                cue(Some((shot.orig_left + shot.orig_width as i32 / 2,
-                    shot.orig_top + shot.orig_height as i32 / 2)), action_label(tool), false)?;
+                cue(
+                    Some((
+                        shot.orig_left + shot.orig_width as i32 / 2,
+                        shot.orig_top + shot.orig_height as i32 / 2,
+                    )),
+                    action_label(tool),
+                    false,
+                )?;
                 if attach {
                     attached_image = Some(ChatImage {
                         mime_type: shot.mime_type,
@@ -1505,10 +1656,19 @@ impl ToolExecutor {
                     .get("duration_ms")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(9000);
-                let append = args.get("append").and_then(|v| v.as_bool()).unwrap_or(false);
+                let append = args
+                    .get("append")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let items = parse_annotation_args(args, last_snap)?;
                 let anchor = items.first().and_then(|item| match item {
-                    AnnotationItem::Box { x, y, width, height, .. } => Some((x + width, y + height)),
+                    AnnotationItem::Box {
+                        x,
+                        y,
+                        width,
+                        height,
+                        ..
+                    } => Some((x + width, y + height)),
                     AnnotationItem::Label { x, y, .. } => Some((*x, y + 32)),
                     AnnotationItem::Arrow { to_x, to_y, .. } => Some((*to_x, *to_y)),
                     AnnotationItem::Circle { cx, cy, .. } => Some((*cx, *cy)),
@@ -1518,7 +1678,10 @@ impl ToolExecutor {
                 let count = show_screen_annotations(items, duration_ms, append)?;
                 summary = format!("Highlighted {} item(s) on screen", count);
                 output = if duration_ms == 0 {
-                    format!("Drew {} persistent click-through annotation(s) on screen.", count)
+                    format!(
+                        "Drew {} persistent click-through annotation(s) on screen.",
+                        count
+                    )
                 } else {
                     format!(
                         "Drew {} click-through annotation(s) on screen (auto-fades in {}s).",
@@ -1576,11 +1739,10 @@ impl ToolExecutor {
             }
 
             "click_number" => {
-                let num = args
-                    .get("number")
-                    .and_then(|v| v.as_u64())
-                    .ok_or_else(|| anyhow!("click_number requires a positive integer 'number'"))?
-                    as usize;
+                let num =
+                    args.get("number").and_then(|v| v.as_u64()).ok_or_else(|| {
+                        anyhow!("click_number requires a positive integer 'number'")
+                    })? as usize;
                 let Some((badge_hwnd, cand)) = self.numbers.resolve(num) else {
                     self.numbers.clear();
                     let _ = clear_screen_annotations();
@@ -1625,8 +1787,8 @@ impl ToolExecutor {
                 let _ = clear_screen_annotations();
                 summary = format!("Clicking #{} \"{}\"", num, short_label(&cand.name, 18));
                 cue(Some((cx, cy)), &summary, true)?;
-                let is_chromium = last_snap
-                    .is_some_and(|s| is_chromium_or_browser(&s.window.process_name));
+                let is_chromium =
+                    last_snap.is_some_and(|s| is_chromium_or_browser(&s.window.process_name));
                 match self.uia.invoke(&cand.element_id).await {
                     Ok(res)
                         if res.used_pattern
@@ -1670,7 +1832,11 @@ impl ToolExecutor {
                 let ms = args
                     .get("ms")
                     .and_then(|v| v.as_u64())
-                    .or_else(|| args.get("seconds").and_then(|v| v.as_u64()).map(|s| s * 1000))
+                    .or_else(|| {
+                        args.get("seconds")
+                            .and_then(|v| v.as_u64())
+                            .map(|s| s * 1000)
+                    })
                     .unwrap_or(default_ms)
                     .clamp(16, max_ms);
                 summary = if let Some(ref spec) = dom_watch_spec {
@@ -1700,7 +1866,10 @@ impl ToolExecutor {
                     need_dom_refresh = true;
                     settle_ms = ms.min(60);
                     output = if let Some(ref spec) = dom_watch_spec {
-                        format!("Watching parsed DOM for {} (timeout {ms}ms)", spec.describe())
+                        format!(
+                            "Watching parsed DOM for {} (timeout {ms}ms)",
+                            spec.describe()
+                        )
                     } else if wait_until_change {
                         format!("Monitored screen for new message/change (window {ms}ms)")
                     } else {
@@ -1763,10 +1932,9 @@ impl ToolExecutor {
                     ScreenshotScope::Window
                 };
 
-                let want_som = args
-                    .get("som")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(cfg.set_of_mark_enabled && !copy_to_clipboard && save_path.is_none());
+                let want_som = args.get("som").and_then(|v| v.as_bool()).unwrap_or(
+                    cfg.set_of_mark_enabled && !copy_to_clipboard && save_path.is_none(),
+                );
                 let som_cands = if want_som {
                     last_snap
                         .map(crate::numbers::build_som_candidates)
@@ -1840,11 +2008,21 @@ impl ToolExecutor {
                     shot.orig_top,
                     shot.orig_height,
                     shot.img_height.max(1),
-                    if extra_note.is_empty() { String::new() } else { format!(" {extra_note}") },
+                    if extra_note.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {extra_note}")
+                    },
                     som_note
                 );
-                cue(Some((shot.orig_left + shot.orig_width as i32 / 2,
-                    shot.orig_top + shot.orig_height as i32 / 2)), action_label(tool), false)?;
+                cue(
+                    Some((
+                        shot.orig_left + shot.orig_width as i32 / 2,
+                        shot.orig_top + shot.orig_height as i32 / 2,
+                    )),
+                    action_label(tool),
+                    false,
+                )?;
                 attached_image = Some(ChatImage {
                     mime_type: shot.mime_type,
                     base64_data: shot.base64_data,
@@ -1883,7 +2061,10 @@ impl ToolExecutor {
                     .get("file")
                     .and_then(|v| v.as_str())
                     .unwrap_or("scratchpad.md");
-                let max_chars = args.get("max_chars").and_then(|v| v.as_u64()).unwrap_or(2400) as usize;
+                let max_chars = args
+                    .get("max_chars")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(2400) as usize;
                 summary = format!("Read {}", short_label(file, 20));
                 output = self.memory.read(file, max_chars)?;
             }
@@ -2040,9 +2221,12 @@ impl ToolExecutor {
             let is_yt_sort_tab = matches!(tool, "click" | "select")
                 && last_snap.is_some_and(|prev| {
                     is_channel(prev)
-                        && prev.find_node(args["id"].as_str(), args["name"].as_str()).is_some_and(|n| {
-                            n.role == "tab" && matches!(n.name.as_str(), "Oldest" | "Latest" | "Popular")
-                        })
+                        && prev
+                            .find_node(args["id"].as_str(), args["name"].as_str())
+                            .is_some_and(|n| {
+                                n.role == "tab"
+                                    && matches!(n.name.as_str(), "Oldest" | "Latest" | "Popular")
+                            })
                 });
             let budget = match tool {
                 "open_url" if is_new_google_doc => 2800,
@@ -2057,7 +2241,9 @@ impl ToolExecutor {
             };
             let mut tried_restore_existing = false;
             while started.elapsed() < Duration::from_millis(budget) {
-                let Some(now) = fresh.as_ref() else { break; };
+                let Some(now) = fresh.as_ref() else {
+                    break;
+                };
                 let still_self = matches!(tool, "open_url" | "open_app" | "open_path")
                     && mousebot_uia::is_self_process(&now.window.process_name);
                 let app_ready = if let Some(ref q) = launched_app_q {
@@ -2074,7 +2260,10 @@ impl ToolExecutor {
                 };
                 // If an already-open minimized app (e.g. Notepad) didn't jump to foreground on launch,
                 // automatically restore & focus its window instead of wasting 3 LLM turns!
-                if !app_ready && !tried_restore_existing && started.elapsed() >= Duration::from_millis(450) {
+                if !app_ready
+                    && !tried_restore_existing
+                    && started.elapsed() >= Duration::from_millis(450)
+                {
                     if let Some(ref q) = launched_app_q {
                         let q_key = match q.as_str() {
                             "calc" => "calculator",
@@ -2105,7 +2294,8 @@ impl ToolExecutor {
                     });
                 let yt_results_loading =
                     (is_youtube_results || is_youtube_search(now)) && first_video(now).is_none();
-                let pending = if still_self || doc_still_loading || yt_results_loading || !app_ready {
+                let pending = if still_self || doc_still_loading || yt_results_loading || !app_ready
+                {
                     true
                 } else if let Some(prev) = last_snap {
                     match tool {
@@ -2127,7 +2317,9 @@ impl ToolExecutor {
                 } else {
                     false
                 };
-                if !pending { break; }
+                if !pending {
+                    break;
+                }
                 tokio::time::sleep(Duration::from_millis(65)).await;
                 fresh = self.uia.snapshot_foreground(90).await.ok();
             }
@@ -2146,7 +2338,8 @@ impl ToolExecutor {
                 .as_ref()
                 .zip(last_snap)
                 .is_some_and(|(new, old)| new.diff_from(old).is_some());
-            let cv_unchanged = output.contains("CV: unchanged") || !output.contains("CV: screen changed");
+            let cv_unchanged =
+                output.contains("CV: unchanged") || !output.contains("CV: screen changed");
             if !dom_changed && cv_unchanged {
                 output.push_str(
                     " [NO EFFECT — POSSIBLE STALE COORDS]: Clicking (x,y) produced zero visual or DOM change. Controls may have shifted after a filter/dropdown change or been covered by a popup — re-read live UIA IDs or capture a fresh 360p screenshot before clicking again.",
@@ -2346,13 +2539,22 @@ fn short_label(s: &str, max_chars: usize) -> String {
     if t.chars().count() <= max_chars {
         t.to_string()
     } else {
-        format!("{}…", t.chars().take(max_chars.saturating_sub(1)).collect::<String>())
+        format!(
+            "{}…",
+            t.chars()
+                .take(max_chars.saturating_sub(1))
+                .collect::<String>()
+        )
     }
 }
 
 fn is_channel(snap: &UiSnapshot) -> bool {
-    snap.nodes.iter().any(|n| n.role == "doc" && n.value.as_deref().is_some_and(|url|
-        url.starts_with("https://www.youtube.com/@") && url.contains("/videos")))
+    snap.nodes.iter().any(|n| {
+        n.role == "doc"
+            && n.value.as_deref().is_some_and(|url| {
+                url.starts_with("https://www.youtube.com/@") && url.contains("/videos")
+            })
+    })
 }
 
 fn is_youtube_search(snap: &UiSnapshot) -> bool {
@@ -2365,8 +2567,15 @@ fn is_youtube_search(snap: &UiSnapshot) -> bool {
 }
 
 fn first_video(snap: &UiSnapshot) -> Option<&str> {
-    snap.nodes.iter().find(|n| n.role == "link" && n.value.as_deref().is_some_and(|v|
-        v.starts_with("https://www.youtube.com/watch?"))).map(|n| n.name.as_str())
+    snap.nodes
+        .iter()
+        .find(|n| {
+            n.role == "link"
+                && n.value
+                    .as_deref()
+                    .is_some_and(|v| v.starts_with("https://www.youtube.com/watch?"))
+        })
+        .map(|n| n.name.as_str())
 }
 
 fn channel_loading(snap: &UiSnapshot) -> bool {
@@ -2383,9 +2592,18 @@ fn is_reuse_window_app(app_low: &str) -> bool {
 }
 
 fn is_slow_launch_app(app_low: &str) -> bool {
-    ["blender", "capcut", "gimp", "krita", "photoshop", "obs", "unity", "unreal"]
-        .iter()
-        .any(|k| app_low.contains(k))
+    [
+        "blender",
+        "capcut",
+        "gimp",
+        "krita",
+        "photoshop",
+        "obs",
+        "unity",
+        "unreal",
+    ]
+    .iter()
+    .any(|k| app_low.contains(k))
 }
 
 fn is_self_target_query(q: &str) -> bool {
@@ -2395,7 +2613,10 @@ fn is_self_target_query(q: &str) -> bool {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
-    matches!(compact.as_str(), "mousebot" | "mousebotexe" | "mousebotcomputer")
+    matches!(
+        compact.as_str(),
+        "mousebot" | "mousebotexe" | "mousebotcomputer"
+    )
 }
 
 /// Returns a site-matching query when `open_url` targets a root app/site homepage that should
@@ -2497,23 +2718,34 @@ fn site_tab_title_aliases(key: &str) -> &'static [&'static str] {
     }
 }
 
-const PASTE: &str = if cfg!(target_os = "macos") { "cmd+v" } else { "ctrl+v" };
-const SELECT_ALL: &str = if cfg!(target_os = "macos") { "cmd+a" } else { "ctrl+a" };
+const PASTE: &str = if cfg!(target_os = "macos") {
+    "cmd+v"
+} else {
+    "ctrl+v"
+};
+const SELECT_ALL: &str = if cfg!(target_os = "macos") {
+    "cmd+a"
+} else {
+    "ctrl+a"
+};
 
 fn is_web_browser_process(process_name: &str) -> bool {
     if cfg!(target_os = "macos") {
         return mousebot_uia::is_browser_process(process_name);
     }
     let p = process_name.to_ascii_lowercase();
-    ["dia", "chrome", "msedge", "arc", "brave", "firefox", "opera", "vivaldi", "zen"]
-        .iter()
-        .any(|k| p.contains(k))
+    [
+        "dia", "chrome", "msedge", "arc", "brave", "firefox", "opera", "vivaldi", "zen",
+    ]
+    .iter()
+    .any(|k| p.contains(k))
 }
 
 fn is_chromium_or_browser(process_name: &str) -> bool {
     let p = process_name.to_ascii_lowercase();
     // VS Code's Mac process is only called "Code".
-    if cfg!(target_os = "macos") && (p == "code" || mousebot_uia::is_browser_process(process_name)) {
+    if cfg!(target_os = "macos") && (p == "code" || mousebot_uia::is_browser_process(process_name))
+    {
         return true;
     }
     [
@@ -2631,14 +2863,11 @@ fn parse_drag_request(args: &Value, last_snap: Option<&UiSnapshot>) -> Result<Pa
         .and_then(|v| v.as_bool())
         .unwrap_or_else(|| button == MouseButton::Middle || (is_3d && modifiers.is_some()));
 
-    let hold_ms = args
-        .get("hold_ms")
-        .and_then(|v| v.as_u64())
-        .or(if is_3d { Some(36) } else { None });
-    let steps = args
-        .get("steps")
-        .and_then(|v| v.as_i64())
-        .map(|v| v as i32);
+    let hold_ms =
+        args.get("hold_ms")
+            .and_then(|v| v.as_u64())
+            .or(if is_3d { Some(36) } else { None });
+    let steps = args.get("steps").and_then(|v| v.as_i64()).map(|v| v as i32);
     let step_ms = if let Some(dur) = args.get("duration_ms").and_then(|v| v.as_u64()) {
         let s = steps.unwrap_or(28).max(4) as u64;
         Some((dur / s).clamp(2, 50))
@@ -2680,17 +2909,31 @@ fn viewport_hover_point(snap: &UiSnapshot) -> Option<(i32, i32)> {
         return Some((r.left + (w * 42) / 100, r.top + (h * 46) / 100));
     }
     let hover_canvas = [
-        "excalidraw", "figma", "tldraw", "miro", "canva", "whiteboard", "krita", "photoshop",
-        "photopea", "gimp", "illustrator", "maya", "houdini", "cinema", "unity", "unreal",
-        "godot", "mspaint", "paint", "draw.io", "diagrams.net",
+        "excalidraw",
+        "figma",
+        "tldraw",
+        "miro",
+        "canva",
+        "whiteboard",
+        "krita",
+        "photoshop",
+        "photopea",
+        "gimp",
+        "illustrator",
+        "maya",
+        "houdini",
+        "cinema",
+        "unity",
+        "unreal",
+        "godot",
+        "mspaint",
+        "paint",
+        "draw.io",
+        "diagrams.net",
     ]
     .iter()
     .any(|k| proc.contains(k) || title.contains(k));
-    if hover_canvas {
-        Some(r.center())
-    } else {
-        None
-    }
+    if hover_canvas { Some(r.center()) } else { None }
 }
 
 fn parse_points_array(val: &Value) -> Vec<(i32, i32)> {
@@ -2711,20 +2954,29 @@ fn parse_points_array(val: &Value) -> Vec<(i32, i32)> {
 
 /// Recenter out-of-bounds geometry on new blank paper only. Use one transform
 /// for every stroke so wheel centers and shared edges stay aligned.
-pub(crate) fn fit_paper(args: &mut Value, [l,t,r,b]: [i32;4]) {
-    let Ok(mut lines) = parse_draw_strokes_args(args) else { return };
+pub(crate) fn fit_paper(args: &mut Value, [l, t, r, b]: [i32; 4]) {
+    let Ok(mut lines) = parse_draw_strokes_args(args) else {
+        return;
+    };
     let mut bounds = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
-    for &(x,y) in lines.iter().flatten() {
-        bounds = [bounds[0].min(x),bounds[1].min(y),bounds[2].max(x),bounds[3].max(y)];
+    for &(x, y) in lines.iter().flatten() {
+        bounds = [
+            bounds[0].min(x),
+            bounds[1].min(y),
+            bounds[2].max(x),
+            bounds[3].max(y),
+        ];
     }
-    let [x0,y0,x1,y1] = bounds;
-    if x0 >= l && y0 >= t && x1 <= r && y1 <= b { return; }
+    let [x0, y0, x1, y1] = bounds;
+    if x0 >= l && y0 >= t && x1 <= r && y1 <= b {
+        return;
+    }
     let w = (x1 as f64 - x0 as f64).max(1.);
     let h = (y1 as f64 - y0 as f64).max(1.);
-    let k = (0.88 * ((r-l) as f64/w).min((b-t) as f64/h)).min(1.);
-    for (x,y) in lines.iter_mut().flatten() {
-        *x = (((l+r) as f64 + k*(2.* *x as f64-x0 as f64-x1 as f64))*0.5).round() as i32;
-        *y = (((t+b) as f64 + k*(2.* *y as f64-y0 as f64-y1 as f64))*0.5).round() as i32;
+    let k = (0.88 * ((r - l) as f64 / w).min((b - t) as f64 / h)).min(1.);
+    for (x, y) in lines.iter_mut().flatten() {
+        *x = (((l + r) as f64 + k * (2. * *x as f64 - x0 as f64 - x1 as f64)) * 0.5).round() as i32;
+        *y = (((t + b) as f64 + k * (2. * *y as f64 - y0 as f64 - y1 as f64)) * 0.5).round() as i32;
     }
     // The points already include tessellated circles and arcs.
     let smooth = args["smooth"].as_bool().unwrap_or(true);
@@ -2734,10 +2986,14 @@ pub(crate) fn fit_paper(args: &mut Value, [l,t,r,b]: [i32;4]) {
 #[test]
 fn keeps_an_oversized_sketch_inside_blank_paper() {
     let mut args = serde_json::json!({"strokes":[[[100,100],[1500,500]]],"smooth":false});
-    fit_paper(&mut args, [800,600,1800,1200]);
+    fit_paper(&mut args, [800, 600, 1800, 1200]);
     let points = parse_draw_strokes_args(&args).unwrap();
-    assert!(points[0].iter().all(|&(x,y)| x>800 && x<1800 && y>600 && y<1200));
-    assert_eq!(points[0][0].0+points[0][1].0,2600);
+    assert!(
+        points[0]
+            .iter()
+            .all(|&(x, y)| x > 800 && x < 1800 && y > 600 && y < 1200)
+    );
+    assert_eq!(points[0][0].0 + points[0][1].0, 2600);
 }
 
 pub(crate) fn parse_draw_strokes_args(args: &Value) -> Result<Vec<Vec<(i32, i32)>>> {
@@ -2772,28 +3028,87 @@ pub(crate) fn parse_draw_strokes_args(args: &Value) -> Result<Vec<Vec<(i32, i32)
                 .to_ascii_lowercase();
             match kind.as_str() {
                 "circle" | "oval" | "ellipse" => {
-                    let cx = sh.get("cx").or_else(|| sh.get("x")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let cy = sh.get("cy").or_else(|| sh.get("y")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let rx = sh.get("rx").or_else(|| sh.get("r")).or_else(|| sh.get("radius")).and_then(|v| v.as_i64()).unwrap_or(40) as i32;
-                    let ry = sh.get("ry").and_then(|v| v.as_i64()).map(|v| v as i32).unwrap_or(rx);
+                    let cx = sh
+                        .get("cx")
+                        .or_else(|| sh.get("x"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let cy = sh
+                        .get("cy")
+                        .or_else(|| sh.get("y"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let rx = sh
+                        .get("rx")
+                        .or_else(|| sh.get("r"))
+                        .or_else(|| sh.get("radius"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(40) as i32;
+                    let ry = sh
+                        .get("ry")
+                        .and_then(|v| v.as_i64())
+                        .map(|v| v as i32)
+                        .unwrap_or(rx);
                     let segs = sh.get("segments").and_then(|v| v.as_u64()).unwrap_or(32) as usize;
-                    strokes.push(generate_ellipse_points(cx, cy, rx.abs().max(4), ry.abs().max(4), segs));
+                    strokes.push(generate_ellipse_points(
+                        cx,
+                        cy,
+                        rx.abs().max(4),
+                        ry.abs().max(4),
+                        segs,
+                    ));
                 }
                 "arc" => {
-                    let cx = sh.get("cx").or_else(|| sh.get("x")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let cy = sh.get("cy").or_else(|| sh.get("y")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let rx = sh.get("rx").or_else(|| sh.get("r")).or_else(|| sh.get("radius")).and_then(|v| v.as_i64()).unwrap_or(40) as i32;
-                    let ry = sh.get("ry").and_then(|v| v.as_i64()).map(|v| v as i32).unwrap_or(rx);
-                    let start_deg = sh.get("start_deg").and_then(|v| v.as_f64()).unwrap_or(180.0);
+                    let cx = sh
+                        .get("cx")
+                        .or_else(|| sh.get("x"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let cy = sh
+                        .get("cy")
+                        .or_else(|| sh.get("y"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let rx = sh
+                        .get("rx")
+                        .or_else(|| sh.get("r"))
+                        .or_else(|| sh.get("radius"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(40) as i32;
+                    let ry = sh
+                        .get("ry")
+                        .and_then(|v| v.as_i64())
+                        .map(|v| v as i32)
+                        .unwrap_or(rx);
+                    let start_deg = sh
+                        .get("start_deg")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(180.0);
                     let end_deg = sh.get("end_deg").and_then(|v| v.as_f64()).unwrap_or(360.0);
                     let segs = sh.get("segments").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
-                    strokes.push(generate_arc_points(cx, cy, rx.abs().max(4), ry.abs().max(4), start_deg, end_deg, segs));
+                    strokes.push(generate_arc_points(
+                        cx,
+                        cy,
+                        rx.abs().max(4),
+                        ry.abs().max(4),
+                        start_deg,
+                        end_deg,
+                        segs,
+                    ));
                 }
                 "rect" | "rectangle" | "box" => {
                     let x = sh.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
                     let y = sh.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let w = sh.get("width").or_else(|| sh.get("w")).and_then(|v| v.as_i64()).unwrap_or(100) as i32;
-                    let h = sh.get("height").or_else(|| sh.get("h")).and_then(|v| v.as_i64()).unwrap_or(80) as i32;
+                    let w = sh
+                        .get("width")
+                        .or_else(|| sh.get("w"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(100) as i32;
+                    let h = sh
+                        .get("height")
+                        .or_else(|| sh.get("h"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(80) as i32;
                     strokes.push(vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]);
                 }
                 "polygon" | "poly" => {
@@ -2810,12 +3125,38 @@ pub(crate) fn parse_draw_strokes_args(args: &Value) -> Result<Vec<Vec<(i32, i32)
                     }
                 }
                 "star" => {
-                    let cx = sh.get("cx").or_else(|| sh.get("x")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let cy = sh.get("cy").or_else(|| sh.get("y")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let ro = sh.get("r_outer").or_else(|| sh.get("r")).and_then(|v| v.as_i64()).unwrap_or(50) as i32;
-                    let ri = sh.get("r_inner").and_then(|v| v.as_i64()).map(|v| v as i32).unwrap_or(ro / 2);
-                    let tips = sh.get("tips").or_else(|| sh.get("points")).and_then(|v| v.as_u64()).unwrap_or(5) as usize;
-                    strokes.push(generate_star_points(cx, cy, ro.abs().max(6), ri.abs().max(3), tips));
+                    let cx = sh
+                        .get("cx")
+                        .or_else(|| sh.get("x"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let cy = sh
+                        .get("cy")
+                        .or_else(|| sh.get("y"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let ro = sh
+                        .get("r_outer")
+                        .or_else(|| sh.get("r"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(50) as i32;
+                    let ri = sh
+                        .get("r_inner")
+                        .and_then(|v| v.as_i64())
+                        .map(|v| v as i32)
+                        .unwrap_or(ro / 2);
+                    let tips = sh
+                        .get("tips")
+                        .or_else(|| sh.get("points"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(5) as usize;
+                    strokes.push(generate_star_points(
+                        cx,
+                        cy,
+                        ro.abs().max(6),
+                        ri.abs().max(3),
+                        tips,
+                    ));
                 }
                 "line" | "curve" | "polyline" => {
                     if let Some(p) = sh.get("points") {
@@ -2840,7 +3181,9 @@ pub(crate) fn parse_draw_strokes_args(args: &Value) -> Result<Vec<Vec<(i32, i32)
 
 // Non-spatial actions appear near the upper-left of the active window, away from the notch.
 fn action_anchor(snap: Option<&UiSnapshot>) -> (i32, i32) {
-    let bounds = snap.map(|s| &s.window).filter(|w| !w.is_minimized && !w.rect.is_empty())
+    let bounds = snap
+        .map(|s| &s.window)
+        .filter(|w| !w.is_minimized && !w.rect.is_empty())
         .map(|w| (w.rect.left, w.rect.top, w.rect.right, w.rect.bottom))
         .or_else(|| foreground_window_rect().map(|(_, l, t, r, b)| (l, t, r, b)));
     bounds.map_or((96, 144), |(l, t, r, b)| {
@@ -2894,7 +3237,11 @@ fn smart_content_crop_scope(snap: Option<&UiSnapshot>) -> Option<ScreenshotScope
     }
 
     // Browser web canvas (Excalidraw, Figma, etc.): crop to `doc` element, trimming top toolbar
-    if let Some(doc) = snap.nodes.iter().find(|n| n.role == "doc" && n.rect.width() > 200) {
+    if let Some(doc) = snap
+        .nodes
+        .iter()
+        .find(|n| n.role == "doc" && n.rect.width() > 200)
+    {
         let top_trim = if title.contains("excalidraw") {
             (doc.rect.height() * 11) / 100
         } else {
@@ -2938,8 +3285,12 @@ fn parse_region_scope(args: &Value, last_snap: Option<&UiSnapshot>) -> Option<Sc
     if let (Some(x), Some(y), Some(w), Some(h)) = (
         args.get("x").and_then(|v| v.as_i64()),
         args.get("y").and_then(|v| v.as_i64()),
-        args.get("width").or_else(|| args.get("w")).and_then(|v| v.as_i64()),
-        args.get("height").or_else(|| args.get("h")).and_then(|v| v.as_i64()),
+        args.get("width")
+            .or_else(|| args.get("w"))
+            .and_then(|v| v.as_i64()),
+        args.get("height")
+            .or_else(|| args.get("h"))
+            .and_then(|v| v.as_i64()),
     ) {
         if w > 4 && h > 4 {
             return Some(ScreenshotScope::Region {
@@ -2968,8 +3319,14 @@ fn parse_region_scope(args: &Value, last_snap: Option<&UiSnapshot>) -> Option<Sc
     None
 }
 
-fn parse_single_annotation(obj: &Value, last_snap: Option<&UiSnapshot>) -> Option<Vec<AnnotationItem>> {
-    let color = obj.get("color").and_then(|v| v.as_str()).map(|s| s.to_string());
+fn parse_single_annotation(
+    obj: &Value,
+    last_snap: Option<&UiSnapshot>,
+) -> Option<Vec<AnnotationItem>> {
+    let color = obj
+        .get("color")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
     let label = obj
         .get("label")
         .or_else(|| obj.get("text"))
@@ -2991,9 +3348,7 @@ fn parse_single_annotation(obj: &Value, last_snap: Option<&UiSnapshot>) -> Optio
             let y = node.rect.top - pad;
             let w = (node.rect.width() + pad * 2).max(24);
             let h = (node.rect.height() + pad * 2).max(20);
-            let lbl = label.or_else(|| {
-                (!node.name.is_empty()).then(|| node.name.clone())
-            });
+            let lbl = label.or_else(|| (!node.name.is_empty()).then(|| node.name.clone()));
             let mut out = Vec::new();
             if kind == "circle" || kind == "oval" {
                 out.push(AnnotationItem::Circle {
@@ -3041,13 +3396,20 @@ fn parse_single_annotation(obj: &Value, last_snap: Option<&UiSnapshot>) -> Optio
         "circle" | "oval" | "ellipse" => Some(vec![AnnotationItem::Circle {
             cx: obj.get("cx").or_else(|| obj.get("x"))?.as_i64()? as i32,
             cy: obj.get("cy").or_else(|| obj.get("y"))?.as_i64()? as i32,
-            rx: obj.get("rx").or_else(|| obj.get("r")).or_else(|| obj.get("radius"))?.as_i64()? as i32,
+            rx: obj
+                .get("rx")
+                .or_else(|| obj.get("r"))
+                .or_else(|| obj.get("radius"))?
+                .as_i64()? as i32,
             ry: obj.get("ry").and_then(|v| v.as_i64()).map(|v| v as i32),
             color,
             label,
         }]),
         "line" | "polyline" | "stroke" | "freehand" => {
-            let pts = obj.get("points").map(parse_points_array).unwrap_or_default();
+            let pts = obj
+                .get("points")
+                .map(parse_points_array)
+                .unwrap_or_default();
             if pts.len() < 2 {
                 return None;
             }
@@ -3075,13 +3437,19 @@ fn parse_single_annotation(obj: &Value, last_snap: Option<&UiSnapshot>) -> Optio
                 height: h,
                 color,
                 label,
-                fill_alpha: obj.get("fill_alpha").and_then(|v| v.as_u64()).map(|v| v as u8),
+                fill_alpha: obj
+                    .get("fill_alpha")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u8),
             }])
         }
     }
 }
 
-fn parse_annotation_args(args: &Value, last_snap: Option<&UiSnapshot>) -> Result<Vec<AnnotationItem>> {
+fn parse_annotation_args(
+    args: &Value,
+    last_snap: Option<&UiSnapshot>,
+) -> Result<Vec<AnnotationItem>> {
     let mut out = Vec::new();
     if let Some(items) = args.get("items").and_then(|v| v.as_array()) {
         for item in items {
@@ -3171,7 +3539,11 @@ fn text_matches_needle(haystack: &str, needle: &str) -> bool {
 /// immediately matching the search input box itself! Still matches `edit.name` (e.g. "Your answer").
 fn node_matches_wait_for(node: &UiNode, spec_pattern: &str) -> Option<String> {
     let ignore_value = node.role == "edit" && node.has_focus;
-    for part in spec_pattern.split('|').map(str::trim).filter(|s| !s.is_empty()) {
+    for part in spec_pattern
+        .split('|')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         if text_matches_needle(&node.name, part)
             || (!ignore_value
                 && node
@@ -3187,7 +3559,11 @@ fn node_matches_wait_for(node: &UiNode, spec_pattern: &str) -> Option<String> {
 }
 
 fn node_matches_any_needle(node: &UiNode, spec_pattern: &str) -> Option<String> {
-    for part in spec_pattern.split('|').map(str::trim).filter(|s| !s.is_empty()) {
+    for part in spec_pattern
+        .split('|')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         if text_matches_needle(&node.name, part)
             || node
                 .value
@@ -3292,7 +3668,8 @@ fn parse_dom_watch_spec(args: &Value, last_snap: Option<&UiSnapshot>) -> Option<
     let watch_text = get_str(&["watch_text", "last_message"]);
     let mut current_value = get_str(&["current_value", "current", "from_value"]);
 
-    if wait_for_button.is_none() && wait_for.is_none()
+    if wait_for_button.is_none()
+        && wait_for.is_none()
         && wait_gone.is_none()
         && watch_id.is_none()
         && watch_name.is_none()
@@ -3304,7 +3681,9 @@ fn parse_dom_watch_spec(args: &Value, last_snap: Option<&UiSnapshot>) -> Option<
     // If caller passed watch_id/watch_name without explicit current_value, snapshot its current
     // text/value/state from `last_snap` automatically!
     if current_value.is_none() && (watch_id.is_some() || watch_name.is_some()) {
-        if let Some(node) = last_snap.and_then(|s| s.find_node(watch_id.as_deref(), watch_name.as_deref())) {
+        if let Some(node) =
+            last_snap.and_then(|s| s.find_node(watch_id.as_deref(), watch_name.as_deref()))
+        {
             current_value = Some(node_state_signature(node));
         }
     }
@@ -3323,8 +3702,12 @@ fn parse_dom_watch_spec(args: &Value, last_snap: Option<&UiSnapshot>) -> Option<
 /// Match only a unique enabled action, even if the same words appear in surrounding text.
 pub(crate) fn enabled_button<'a>(snap: &'a UiSnapshot, alternatives: &str) -> Option<&'a UiNode> {
     let mut candidates = snap.nodes.iter().filter(|node| {
-        node.role == "btn" && node.is_enabled && !node.name.trim().is_empty()
-            && alternatives.split('|').any(|n| n.trim().eq_ignore_ascii_case(node.name.trim()))
+        node.role == "btn"
+            && node.is_enabled
+            && !node.name.trim().is_empty()
+            && alternatives
+                .split('|')
+                .any(|n| n.trim().eq_ignore_ascii_case(node.name.trim()))
     });
     let first = candidates.next()?;
     candidates.next().is_none().then_some(first)
@@ -3343,7 +3726,10 @@ fn eval_dom_watch_predicate(
     if let Some(ref needle) = spec.wait_for {
         for part in needle.split('|').map(str::trim).filter(|s| !s.is_empty()) {
             if text_matches_needle(&snap.window.title, part) {
-                return Some(format!("Window title now matches '{part}': \"{}\"", snap.window.title));
+                return Some(format!(
+                    "Window title now matches '{part}': \"{}\"",
+                    snap.window.title
+                ));
             }
         }
         for node in &snap.nodes {
@@ -3377,7 +3763,10 @@ fn eval_dom_watch_predicate(
     if let Some(ref anchor) = spec.watch_text {
         let low = anchor.to_ascii_lowercase();
         let tail_after = |s: &UiSnapshot| -> Option<Vec<String>> {
-            let pos = s.nodes.iter().rposition(|n| node_matches_substring(n, &low))?;
+            let pos = s
+                .nodes
+                .iter()
+                .rposition(|n| node_matches_substring(n, &low))?;
             Some(
                 s.nodes[(pos + 1)..]
                     .iter()
@@ -3473,7 +3862,11 @@ pub(crate) fn resolve_scroll_target_point(
         .filter(|n| {
             matches!(
                 n.layer,
-                Some(mousebot_uia::UiLayer::Menu | mousebot_uia::UiLayer::Dialog | mousebot_uia::UiLayer::Sheet)
+                Some(
+                    mousebot_uia::UiLayer::Menu
+                        | mousebot_uia::UiLayer::Dialog
+                        | mousebot_uia::UiLayer::Sheet
+                )
             ) && !n.rect.is_empty()
                 && n.rect.width() < (win_w * 85) / 100
         })
@@ -3481,15 +3874,36 @@ pub(crate) fn resolve_scroll_target_point(
     if let Some(container) = overlay_nodes
         .iter()
         .filter(|n| n.rect.height() >= 80 && n.rect.width() >= 90)
-        .max_by_key(|n| (n.actions.contains(&mousebot_uia::UiAction::Scroll) as i32, n.rect.width() * n.rect.height()))
+        .max_by_key(|n| {
+            (
+                n.actions.contains(&mousebot_uia::UiAction::Scroll) as i32,
+                n.rect.width() * n.rect.height(),
+            )
+        })
     {
         return Ok((container.center(), "overlay"));
     }
     if overlay_nodes.len() >= 3 {
-        let l = overlay_nodes.iter().map(|n| n.rect.left).min().unwrap_or(win.left);
-        let t = overlay_nodes.iter().map(|n| n.rect.top).min().unwrap_or(win.top);
-        let r = overlay_nodes.iter().map(|n| n.rect.right).max().unwrap_or(win.right);
-        let b = overlay_nodes.iter().map(|n| n.rect.bottom).max().unwrap_or(win.bottom);
+        let l = overlay_nodes
+            .iter()
+            .map(|n| n.rect.left)
+            .min()
+            .unwrap_or(win.left);
+        let t = overlay_nodes
+            .iter()
+            .map(|n| n.rect.top)
+            .min()
+            .unwrap_or(win.top);
+        let r = overlay_nodes
+            .iter()
+            .map(|n| n.rect.right)
+            .max()
+            .unwrap_or(win.right);
+        let b = overlay_nodes
+            .iter()
+            .map(|n| n.rect.bottom)
+            .max()
+            .unwrap_or(win.bottom);
         if (b - t) >= 80 && (r - l) < (win_w * 75) / 100 {
             return Ok((((l + r) / 2, (t + b) / 2), "overlay_menu"));
         }
@@ -3551,7 +3965,8 @@ pub(crate) fn resolve_scroll_target_point(
         let mut r = anchor.rect.right;
         let mut t = anchor.rect.top;
         let mut b = anchor.rect.bottom;
-        let mut has_focus_or_menu = anchor.has_focus || matches!(anchor.role.as_str(), "menu" | "item");
+        let mut has_focus_or_menu =
+            anchor.has_focus || matches!(anchor.role.as_str(), "menu" | "item");
         for other in &popup_rows {
             if (other.rect.left - anchor.rect.left).abs() <= 48
                 && (other.rect.right - anchor.rect.right).abs() <= 64
@@ -3561,7 +3976,8 @@ pub(crate) fn resolve_scroll_target_point(
                 r = r.max(other.rect.right);
                 t = t.min(other.rect.top);
                 b = b.max(other.rect.bottom);
-                has_focus_or_menu |= other.has_focus || matches!(other.role.as_str(), "menu" | "item");
+                has_focus_or_menu |=
+                    other.has_focus || matches!(other.role.as_str(), "menu" | "item");
             }
         }
         let span_h = b - t;
@@ -3601,11 +4017,22 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn inspect_reports_missing_accessibility_permission() {
-        if mousebot_uia::ax::trusted() { return; }
+        if mousebot_uia::ax::trusted() {
+            return;
+        }
         let uia = mousebot_uia::UiaEngine::start().unwrap();
-        let executor = super::ToolExecutor::new(uia, None, mousebot_cursor::AppCatalog::new_indexed());
-        let result = executor.execute("inspect", &serde_json::json!({}), None, &Default::default()).await;
-        assert!(result.err().unwrap().to_string().contains("Accessibility permission is off"));
+        let executor =
+            super::ToolExecutor::new(uia, None, mousebot_cursor::AppCatalog::new_indexed());
+        let result = executor
+            .execute("inspect", &serde_json::json!({}), None, &Default::default())
+            .await;
+        assert!(
+            result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("Accessibility permission is off")
+        );
     }
 
     #[test]
@@ -3631,7 +4058,12 @@ mod tests {
             hwnd: 1,
             title: "Blender 4.2".into(),
             process_name: "blender.exe".into(),
-            rect: Rect { left: 0, top: 0, right: 2000, bottom: 1000 },
+            rect: Rect {
+                left: 0,
+                top: 0,
+                right: 2000,
+                bottom: 1000,
+            },
             is_foreground: true,
             ..Default::default()
         };
@@ -3653,17 +4085,19 @@ mod tests {
             hwnd: 1,
             title: "Blender 5.3".into(),
             process_name: "blender.exe".into(),
-            rect: Rect { left: 0, top: 0, right: 2000, bottom: 1000 },
+            rect: Rect {
+                left: 0,
+                top: 0,
+                right: 2000,
+                bottom: 1000,
+            },
             is_foreground: true,
             ..Default::default()
         };
 
         // Omitting from_x/from_y in Blender with dx/dy auto-targets 3D viewport center + MMB relative orbit!
-        let orbit = parse_drag_request(
-            &serde_json::json!({"dx": 240, "dy": -60}),
-            Some(&snap),
-        )
-        .unwrap();
+        let orbit =
+            parse_drag_request(&serde_json::json!({"dx": 240, "dy": -60}), Some(&snap)).unwrap();
         assert_eq!((orbit.fx, orbit.fy), (840, 460));
         assert_eq!((orbit.tx, orbit.ty), (1080, 400));
         assert_eq!(orbit.button, MouseButton::Middle);
@@ -3702,23 +4136,29 @@ mod tests {
 
         // Smart open_url reuse detects root app URLs vs search/creation/deep URLs
         assert_eq!(
-            reusable_tab_query_for_url("https://web.whatsapp.com/", &serde_json::json!({})).as_deref(),
+            reusable_tab_query_for_url("https://web.whatsapp.com/", &serde_json::json!({}))
+                .as_deref(),
             Some("whatsapp")
         );
         assert_eq!(
-            reusable_tab_query_for_url("https://excalidraw.com/", &serde_json::json!({})).as_deref(),
+            reusable_tab_query_for_url("https://excalidraw.com/", &serde_json::json!({}))
+                .as_deref(),
             Some("excalidraw")
         );
-        assert!(reusable_tab_query_for_url(
-            "https://web.whatsapp.com/",
-            &serde_json::json!({"new_tab": true})
-        )
-        .is_none());
-        assert!(reusable_tab_query_for_url(
-            "https://www.youtube.com/results?search_query=lofi",
-            &serde_json::json!({})
-        )
-        .is_none());
+        assert!(
+            reusable_tab_query_for_url(
+                "https://web.whatsapp.com/",
+                &serde_json::json!({"new_tab": true})
+            )
+            .is_none()
+        );
+        assert!(
+            reusable_tab_query_for_url(
+                "https://www.youtube.com/results?search_query=lofi",
+                &serde_json::json!({})
+            )
+            .is_none()
+        );
         assert!(reusable_tab_query_for_url("https://docs.new", &serde_json::json!({})).is_none());
     }
 
@@ -3750,7 +4190,12 @@ mod tests {
             automation_id: String::new(),
             value: None,
             state: None,
-            rect: Rect { left: 400, top: 320, right: 640, bottom: 348 },
+            rect: Rect {
+                left: 400,
+                top: 320,
+                right: 640,
+                bottom: 348,
+            },
             actions: vec![mousebot_uia::UiAction::Invoke],
             has_focus: false,
             is_enabled: true,
@@ -3764,8 +4209,16 @@ mod tests {
         .unwrap();
         assert_eq!(ann.len(), 2); // Box + pointer Arrow!
 
-        let reg = parse_region_scope(&serde_json::json!({"name": "setup.exe"}), Some(&snap)).unwrap();
-        assert!(matches!(reg, ScreenshotScope::Region { left: 384, top: 304, .. }));
+        let reg =
+            parse_region_scope(&serde_json::json!({"name": "setup.exe"}), Some(&snap)).unwrap();
+        assert!(matches!(
+            reg,
+            ScreenshotScope::Region {
+                left: 384,
+                top: 304,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -3793,14 +4246,19 @@ mod tests {
         round.nodes[1].is_enabled = false;
         assert!(eval_dom_watch_predicate(&spec, &round, None).is_none());
         round.nodes.push(mk_node("e3", "btn", "SURFACE ▲", None));
-        assert!(eval_dom_watch_predicate(&spec, &round, None).unwrap().contains("e3"));
+        assert!(
+            eval_dom_watch_predicate(&spec, &round, None)
+                .unwrap()
+                .contains("e3")
+        );
         round.nodes[1].is_enabled = true;
         assert!(eval_dom_watch_predicate(&spec, &round, None).is_none());
 
         // 1. wait_for: triggers exact moment "DESCEND" button appears
         let mut s1 = UiSnapshot::default();
         s1.nodes.push(mk_node("e1", "text", "RARE · 60", None));
-        let spec_appear = parse_dom_watch_spec(&serde_json::json!({"wait_for": "DESCEND"}), Some(&s1)).unwrap();
+        let spec_appear =
+            parse_dom_watch_spec(&serde_json::json!({"wait_for": "DESCEND"}), Some(&s1)).unwrap();
         assert!(eval_dom_watch_predicate(&spec_appear, &s1, Some(&s1)).is_none());
         let mut s2 = s1.clone();
         s2.nodes.push(mk_node("e2", "btn", "DESCEND ▼", None));
@@ -3808,8 +4266,17 @@ mod tests {
 
         // 2. wait_gone: triggers exact moment countdown disappears
         let mut c1 = UiSnapshot::default();
-        c1.nodes.push(mk_node("e1", "text", "descending · the clock starts in 2", None));
-        let spec_gone = parse_dom_watch_spec(&serde_json::json!({"wait_gone": "clock starts in"}), Some(&c1)).unwrap();
+        c1.nodes.push(mk_node(
+            "e1",
+            "text",
+            "descending · the clock starts in 2",
+            None,
+        ));
+        let spec_gone = parse_dom_watch_spec(
+            &serde_json::json!({"wait_gone": "clock starts in"}),
+            Some(&c1),
+        )
+        .unwrap();
         assert!(eval_dom_watch_predicate(&spec_gone, &c1, Some(&c1)).is_none());
         let c2 = UiSnapshot::default();
         assert!(eval_dom_watch_predicate(&spec_gone, &c2, Some(&c1)).is_some());
@@ -3829,18 +4296,32 @@ mod tests {
 
         // 4. watch_text: chat reply triggers exact moment new message arrives after our last text
         let mut chat1 = UiSnapshot::default();
-        chat1.nodes.push(mk_node("e10", "text", "Hey what's up", None));
-        let spec_chat = parse_dom_watch_spec(&serde_json::json!({"watch_text": "Hey what's up"}), Some(&chat1)).unwrap();
+        chat1
+            .nodes
+            .push(mk_node("e10", "text", "Hey what's up", None));
+        let spec_chat = parse_dom_watch_spec(
+            &serde_json::json!({"watch_text": "Hey what's up"}),
+            Some(&chat1),
+        )
+        .unwrap();
         assert!(eval_dom_watch_predicate(&spec_chat, &chat1, Some(&chat1)).is_none());
         let mut chat2 = chat1.clone();
-        chat2.nodes.push(mk_node("e11", "text", "Yo not much, you?", None));
+        chat2
+            .nodes
+            .push(mk_node("e11", "text", "Yo not much, you?", None));
         let hit = eval_dom_watch_predicate(&spec_chat, &chat2, Some(&chat1)).unwrap();
         assert!(hit.contains("Yo not much, you?"));
 
         // 5. Word-boundary guard: wait_gone "RARE" MUST NOT be blocked by "▼ rarer answers sink deeper ▼"!
         let mut r_snap = UiSnapshot::default();
-        r_snap.nodes.push(mk_node("e22", "text", "▼ rarer answers sink deeper ▼", None));
-        let spec_rare = parse_dom_watch_spec(&serde_json::json!({"wait_gone": "RARE"}), Some(&r_snap)).unwrap();
+        r_snap.nodes.push(mk_node(
+            "e22",
+            "text",
+            "▼ rarer answers sink deeper ▼",
+            None,
+        ));
+        let spec_rare =
+            parse_dom_watch_spec(&serde_json::json!({"wait_gone": "RARE"}), Some(&r_snap)).unwrap();
         assert!(eval_dom_watch_predicate(&spec_rare, &r_snap, Some(&r_snap)).is_some());
 
         // 6. Multi-target pipe/array wait_for ("DESCEND|SURFACE")
@@ -3861,7 +4342,12 @@ mod tests {
             hwnd: 1,
             title: "YouTube - Dia".into(),
             process_name: "Dia.exe".into(),
-            rect: Rect { left: 0, top: 0, right: 1920, bottom: 1080 },
+            rect: Rect {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            },
             is_foreground: true,
             ..Default::default()
         };
@@ -3882,18 +4368,32 @@ mod tests {
                 id: format!("e{}", i + 10),
                 role: "item".into(),
                 name: (*label).into(),
-                rect: Rect { left: 1420, top, right: 1760, bottom: top + 60 },
+                rect: Rect {
+                    left: 1420,
+                    top,
+                    right: 1760,
+                    bottom: top + 60,
+                },
                 is_enabled: true,
                 ..Default::default()
             });
         }
         let (pt, kind) = resolve_scroll_target_point(&snap, None, None, None).unwrap();
         assert_eq!(kind, "popup_column");
-        assert!(pt.0 >= 1420 && pt.0 <= 1760, "expected scroll inside right popup, got {:?}", pt);
-        assert!(pt.1 >= 180 && pt.1 <= 620, "expected scroll vertically centered in popup, got {:?}", pt);
+        assert!(
+            pt.0 >= 1420 && pt.0 <= 1760,
+            "expected scroll inside right popup, got {:?}",
+            pt
+        );
+        assert!(
+            pt.1 >= 180 && pt.1 <= 620,
+            "expected scroll vertically centered in popup, got {:?}",
+            pt
+        );
 
         // Explicit (x, y) overrides auto-detection
-        let (xy_pt, xy_kind) = resolve_scroll_target_point(&snap, None, None, Some((300, 400))).unwrap();
+        let (xy_pt, xy_kind) =
+            resolve_scroll_target_point(&snap, None, None, Some((300, 400))).unwrap();
         assert_eq!((xy_pt, xy_kind), ((300, 400), "coords"));
 
         // Explicit UiLayer::Menu dropdown overlay takes top priority
@@ -3902,7 +4402,12 @@ mod tests {
             id: "e50".into(),
             role: "list".into(),
             name: "Year".into(),
-            rect: Rect { left: 420, top: 240, right: 620, bottom: 520 },
+            rect: Rect {
+                left: 420,
+                top: 240,
+                right: 620,
+                bottom: 520,
+            },
             layer: Some(mousebot_uia::UiLayer::Menu),
             actions: vec![mousebot_uia::UiAction::Scroll],
             is_enabled: true,

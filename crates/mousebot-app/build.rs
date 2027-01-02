@@ -6,9 +6,15 @@ fn main() {
     println!("cargo:rerun-if-changed={source}");
     println!("cargo:rerun-if-changed={notch_source}");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    let logo = image::open(source).unwrap().thumbnail(256, 256).into_rgba8();
+    let logo = image::open(source)
+        .unwrap()
+        .thumbnail(256, 256)
+        .into_rgba8();
 
-    let notch_thumb = image::open(notch_source).unwrap().thumbnail(256, 256).into_rgba8();
+    let notch_thumb = image::open(notch_source)
+        .unwrap()
+        .thumbnail(256, 256)
+        .into_rgba8();
     let mut notch_canvas = image::RgbaImage::new(256, 256);
     let ox = ((256 - notch_thumb.width()) / 2) as i64;
     let oy = ((256 - notch_thumb.height()) / 2) as i64;
@@ -27,5 +33,6 @@ fn windows_resources(logo: &image::RgbaImage, out: &std::path::Path) {
         .set_icon(ico.to_str().unwrap())
         .set("ProductName", "MouseBot")
         .set("FileDescription", "MouseBot")
-        .compile().unwrap();
+        .compile()
+        .unwrap();
 }

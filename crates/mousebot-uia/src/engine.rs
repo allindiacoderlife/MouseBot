@@ -1,5 +1,5 @@
 use crate::types::{BrowserTab, Rect, TargetVerification, UiNode, UiSnapshot, WindowInfo};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use std::collections::HashMap;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -149,19 +149,47 @@ impl UiaEngine {
                         UiaCommand::QueryFocused { reply } => {
                             let _ = reply.send(backend.query_focused());
                         }
-                        UiaCommand::QueryControls { hwnd, roles, name_hint, limit, reply } => {
-                            let _ = reply.send(backend.query_controls(hwnd, &roles, name_hint.as_deref(), limit));
+                        UiaCommand::QueryControls {
+                            hwnd,
+                            roles,
+                            name_hint,
+                            limit,
+                            reply,
+                        } => {
+                            let _ = reply.send(backend.query_controls(
+                                hwnd,
+                                &roles,
+                                name_hint.as_deref(),
+                                limit,
+                            ));
                         }
-                        UiaCommand::QueryRegion { hwnd, region, limit, reply } => {
+                        UiaCommand::QueryRegion {
+                            hwnd,
+                            region,
+                            limit,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.query_region(hwnd, region, limit));
                         }
-                        UiaCommand::ExpandSubtree { element_id, limit, reply } => {
+                        UiaCommand::ExpandSubtree {
+                            element_id,
+                            limit,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.expand_subtree(&element_id, limit));
                         }
-                        UiaCommand::SnapshotForeground { observe_only, max_nodes, reply } => {
+                        UiaCommand::SnapshotForeground {
+                            observe_only,
+                            max_nodes,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.snapshot(None, max_nodes, observe_only));
                         }
-                        UiaCommand::SnapshotWindow { hwnd, max_nodes, reply } => {
+                        UiaCommand::SnapshotWindow {
+                            hwnd,
+                            max_nodes,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.snapshot(Some(hwnd), max_nodes, false));
                         }
                         UiaCommand::ListWindows { reply } => {
@@ -170,13 +198,21 @@ impl UiaEngine {
                         UiaCommand::ListBrowserTabs { hwnd, reply } => {
                             let _ = reply.send(backend.list_browser_tabs(hwnd));
                         }
-                        UiaCommand::ActivateBrowserTab { hwnd, queries, reply } => {
+                        UiaCommand::ActivateBrowserTab {
+                            hwnd,
+                            queries,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.activate_browser_tab(hwnd, &queries));
                         }
                         UiaCommand::Invoke { element_id, reply } => {
                             let _ = reply.send(backend.invoke(&element_id));
                         }
-                        UiaCommand::SetValue { element_id, value, reply } => {
+                        UiaCommand::SetValue {
+                            element_id,
+                            value,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.set_value(&element_id, &value));
                         }
                         UiaCommand::Toggle { element_id, reply } => {
@@ -185,13 +221,21 @@ impl UiaEngine {
                         UiaCommand::Select { element_id, reply } => {
                             let _ = reply.send(backend.select(&element_id));
                         }
-                        UiaCommand::Expand { element_id, expand, reply } => {
+                        UiaCommand::Expand {
+                            element_id,
+                            expand,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.expand(&element_id, expand));
                         }
                         UiaCommand::Focus { element_id, reply } => {
                             let _ = reply.send(backend.focus(&element_id));
                         }
-                        UiaCommand::Scroll { element_id, direction, reply } => {
+                        UiaCommand::Scroll {
+                            element_id,
+                            direction,
+                            reply,
+                        } => {
                             let _ = reply.send(backend.scroll(&element_id, &direction));
                         }
                         UiaCommand::VerifyTarget {
@@ -237,7 +281,8 @@ impl UiaEngine {
     /// Read short text rows including scrolled history without exposing offscreen click targets.
     pub async fn read_text_rows(&self, element_id: String) -> Result<Vec<String>> {
         let (reply, rx) = oneshot::channel();
-        self.tx.send(UiaCommand::ReadTextRows { element_id, reply })
+        self.tx
+            .send(UiaCommand::ReadTextRows { element_id, reply })
             .map_err(|_| anyhow!("UIA worker disconnected"))?;
         Self::await_reply(rx, "read_text_rows", Duration::from_millis(2500)).await
     }
@@ -312,7 +357,11 @@ impl UiaEngine {
     }
 
     // Watcher snapshots must never replace the agent's ID -> element bindings.
-    pub(crate) async fn capture_foreground(&self, max_nodes: usize, observe_only: bool) -> Result<UiSnapshot> {
+    pub(crate) async fn capture_foreground(
+        &self,
+        max_nodes: usize,
+        observe_only: bool,
+    ) -> Result<UiSnapshot> {
         let (tx, rx) = oneshot::channel();
         self.tx
             .send(UiaCommand::SnapshotForeground {
@@ -511,7 +560,10 @@ impl NodeFilter {
             || matches!(node.role.as_str(), "edit" | "combo" | "doc")
             || (node.role == "btn" && is_primary_action_name(&node.name));
         let is_high_priority = is_compose_or_primary
-            || matches!(node.role.as_str(), "btn" | "link" | "chk" | "rad" | "slider");
+            || matches!(
+                node.role.as_str(),
+                "btn" | "link" | "chk" | "rad" | "slider"
+            );
 
         // Reserve the final slots for focused/compose/download/primary controls so browser
         // chrome NEVER crowds out downloadable document links, Download buttons, or composers!
@@ -559,7 +611,10 @@ impl NodeFilter {
             } else {
                 2
             };
-            let count = self.repeated_btn_names.entry(node.name.clone()).or_insert(0);
+            let count = self
+                .repeated_btn_names
+                .entry(node.name.clone())
+                .or_insert(0);
             *count += 1;
             if *count > max_repeat {
                 return false;
@@ -589,7 +644,10 @@ impl NodeFilter {
         // Cap repetitive identical static `text` nodes (e.g. Chess.com's 45 stacked SVG
         // "1.00" nodes at the same coordinate) so they never starve the UIA node budget!
         if node.role == "text" && !node.name.is_empty() && !node.has_focus {
-            let count = self.repeated_text_names.entry((node.name.clone(), node.rect.center())).or_insert(0);
+            let count = self
+                .repeated_text_names
+                .entry((node.name.clone(), node.rect.center()))
+                .or_insert(0);
             *count += 1;
             if *count > 2 {
                 return false;
@@ -606,7 +664,15 @@ impl NodeFilter {
 
 /// Prunes unnamed wrappers that would only cost the model tokens.
 fn is_worth_showing(node: &UiNode) -> bool {
-    let UiNode { name, value, actions, has_focus, rect, automation_id, .. } = node;
+    let UiNode {
+        name,
+        value,
+        actions,
+        has_focus,
+        rect,
+        automation_id,
+        ..
+    } = node;
     let (role, has_focus) = (node.role.as_str(), *has_focus);
     // Aggressively prune noisy React/Chromium wrapper divs (`group "" [inv]`, `pane ""`, etc.)
     // that have no human-readable name/value — even if they advertise InvokePattern!
@@ -644,9 +710,29 @@ fn is_primary_action_name(name: &str) -> bool {
         return false;
     }
     [
-        "send", "submit", "post", "reply", "comment", "compose", "search", "message", "save",
-        "apply", "confirm", "continue", "play", "pause", "like", "share", "new ",
-        "download", "export", "open", "view", "attachment", "file",
+        "send",
+        "submit",
+        "post",
+        "reply",
+        "comment",
+        "compose",
+        "search",
+        "message",
+        "save",
+        "apply",
+        "confirm",
+        "continue",
+        "play",
+        "pause",
+        "like",
+        "share",
+        "new ",
+        "download",
+        "export",
+        "open",
+        "view",
+        "attachment",
+        "file",
     ]
     .iter()
     .any(|kw| low.contains(kw))
@@ -679,8 +765,19 @@ pub(crate) fn is_document_or_download_node(node: &UiNode) -> bool {
         return true;
     }
     const DOC_KEYWORDS: &[&str] = &[
-        "download", "export", "attachment", "document", "report", "invoice", "syllabus", "slides",
-        "worksheet", "handbook", "manual", "paper", "chapter",
+        "download",
+        "export",
+        "attachment",
+        "document",
+        "report",
+        "invoice",
+        "syllabus",
+        "slides",
+        "worksheet",
+        "handbook",
+        "manual",
+        "paper",
+        "chapter",
     ];
     DOC_KEYWORDS.iter().any(|kw| name_low.contains(kw))
 }
@@ -705,9 +802,7 @@ pub fn is_zero_uia_gpu_process(process_name: &str) -> bool {
     } else {
         ["blender", "unity", "godot", "unrealeditor"]
     };
-    names
-        .iter()
-        .any(|k| p.contains(k))
+    names.iter().any(|k| p.contains(k))
 }
 
 /// Returns true for desktop web browsers whose open tabs can be enumerated and switched via UIA.
@@ -719,14 +814,27 @@ pub fn is_browser_process(process_name: &str) -> bool {
     if cfg!(target_os = "macos") {
         // Names are whole app names here, so match exactly: "Obsidian" contains "dia".
         return [
-            "dia", "google chrome", "google chrome canary", "chromium", "microsoft edge", "arc",
-            "brave browser", "firefox", "opera", "vivaldi", "zen", "safari", "orion",
+            "dia",
+            "google chrome",
+            "google chrome canary",
+            "chromium",
+            "microsoft edge",
+            "arc",
+            "brave browser",
+            "firefox",
+            "opera",
+            "vivaldi",
+            "zen",
+            "safari",
+            "orion",
         ]
         .contains(&p.as_str());
     }
-    ["dia", "chrome", "msedge", "arc", "brave", "firefox", "opera", "vivaldi", "zen"]
-        .iter()
-        .any(|k| p.contains(k))
+    [
+        "dia", "chrome", "msedge", "arc", "brave", "firefox", "opera", "vivaldi", "zen",
+    ]
+    .iter()
+    .any(|k| p.contains(k))
 }
 
 pub fn score_browser_tab_match(tab_title: &str, queries: &[String]) -> usize {
@@ -765,7 +873,10 @@ pub fn score_browser_tab_match(tab_title: &str, queries: &[String]) -> usize {
 }
 
 pub fn is_self_process(process_name: &str) -> bool {
-    matches!(process_name.trim().to_ascii_lowercase().as_str(), "mousebot.exe" | "mousebot")
+    matches!(
+        process_name.trim().to_ascii_lowercase().as_str(),
+        "mousebot.exe" | "mousebot"
+    )
 }
 
 /// Returns true for any window belonging to MouseBot itself (`mousebot.exe`, companion window,
@@ -814,7 +925,13 @@ mod tests {
             "Lecture 3 Notes",
             Some("https://portal.edu/dl/lecture3.docx"),
         )));
-        assert!(is_document_or_download_node(&make_node("btn", "Download", None)));
-        assert!(!is_document_or_download_node(&make_node("btn", "Snooze thread", None)));
+        assert!(is_document_or_download_node(&make_node(
+            "btn", "Download", None
+        )));
+        assert!(!is_document_or_download_node(&make_node(
+            "btn",
+            "Snooze thread",
+            None
+        )));
     }
 }

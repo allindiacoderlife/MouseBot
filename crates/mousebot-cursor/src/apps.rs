@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -65,13 +65,20 @@ impl AppCatalog {
         platform::scan_installed(&mut map);
 
         let mut list: Vec<InstalledApp> = map.into_values().collect();
-        list.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        list.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        });
         *self.apps.write() = list;
     }
 
     pub fn search(&self, query: Option<&str>, limit: usize) -> Vec<InstalledApp> {
         let guard = self.apps.read();
-        let Some(q) = query.map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()) else {
+        let Some(q) = query
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+        else {
             return guard.iter().take(limit).cloned().collect();
         };
         let mut scored: Vec<(i32, &InstalledApp)> = guard
@@ -94,7 +101,11 @@ impl AppCatalog {
             })
             .collect();
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-        scored.into_iter().take(limit).map(|(_, a)| a.clone()).collect()
+        scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, a)| a.clone())
+            .collect()
     }
 
     /// Resolves a user-friendly app name ("spotify", "vs code", "calc", "chrome") and launches it instantly.
@@ -110,7 +121,11 @@ impl AppCatalog {
         }
 
         // Direct path or exe/uri?
-        if Path::new(q).exists() || q.contains("://") || q.starts_with("ms-") || q.starts_with("shell:") {
+        if Path::new(q).exists()
+            || q.contains("://")
+            || q.starts_with("ms-")
+            || q.starts_with("shell:")
+        {
             shell_execute(q, args)?;
             return Ok(format!("Launched '{}'", q));
         }
@@ -136,7 +151,10 @@ impl AppCatalog {
 
     pub fn open_url(url: &str) -> Result<String> {
         let trimmed = url.trim();
-        let normalized = if trimmed.contains("://") || trimmed.starts_with("mailto:") || trimmed.starts_with("ms-") {
+        let normalized = if trimmed.contains("://")
+            || trimmed.starts_with("mailto:")
+            || trimmed.starts_with("ms-")
+        {
             trimmed.to_string()
         } else {
             format!("https://{}", trimmed)
@@ -175,16 +193,16 @@ impl AppCatalog {
             "music" => return userprofile.clone().join("Music"),
             _ => {}
         }
-        if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix(r"~\")) {
+        if let Some(rest) = trimmed
+            .strip_prefix("~/")
+            .or_else(|| trimmed.strip_prefix(r"~\"))
+        {
             return userprofile.clone().join(rest);
         }
         // Expand %USERPROFILE% / %APPDATA% / %LOCALAPPDATA%
         let expanded = trimmed
             .replace("%USERPROFILE%", &userprofile.to_string_lossy())
-            .replace(
-                "%APPDATA%",
-                &std::env::var("APPDATA").unwrap_or_default(),
-            )
+            .replace("%APPDATA%", &std::env::var("APPDATA").unwrap_or_default())
             .replace(
                 "%LOCALAPPDATA%",
                 &std::env::var("LOCALAPPDATA").unwrap_or_default(),
@@ -207,8 +225,7 @@ impl AppCatalog {
         query: Option<&str>,
         max_results: usize,
     ) -> Result<(PathBuf, Vec<FileEntry>)> {
-        let default_newest = raw_path
-            .is_some_and(|p| p.trim().eq_ignore_ascii_case("downloads"));
+        let default_newest = raw_path.is_some_and(|p| p.trim().eq_ignore_ascii_case("downloads"));
         Self::list_files_sorted(raw_path, query, max_results, default_newest)
     }
 
@@ -222,7 +239,9 @@ impl AppCatalog {
         if !root.exists() {
             return Err(anyhow!("directory not found: {}", root.display()));
         }
-        let q = query.map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty());
+        let q = query
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
         let mut entries = Vec::new();
         let max_depth = if q.is_some() { 3 } else { 1 };
         // Scan up to 240 candidates before sorting by modified_secs so the newest file is NEVER missed!
@@ -234,15 +253,19 @@ impl AppCatalog {
         collect_files(&root, 0, max_depth, q.as_deref(), scan_cap, &mut entries);
         if sort_newest {
             entries.sort_by(|a, b| {
-                b.modified_secs
-                    .cmp(&a.modified_secs)
-                    .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+                b.modified_secs.cmp(&a.modified_secs).then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
             });
         } else {
             entries.sort_by(|a, b| {
-                b.is_dir
-                    .cmp(&a.is_dir)
-                    .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+                b.is_dir.cmp(&a.is_dir).then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
             });
         }
         entries.truncate(max_results.clamp(1, 80));
@@ -266,7 +289,11 @@ impl AppCatalog {
 
 pub(crate) fn home() -> PathBuf {
     mousebot_core::paths::home_dir().unwrap_or_else(|| {
-        if cfg!(windows) { r"C:\Users\Public".into() } else { std::env::temp_dir() }
+        if cfg!(windows) {
+            r"C:\Users\Public".into()
+        } else {
+            std::env::temp_dir()
+        }
     })
 }
 
@@ -296,7 +323,10 @@ fn collect_files(
         }
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || name.eq_ignore_ascii_case("node_modules") || name.eq_ignore_ascii_case("target") {
+        if name.starts_with('.')
+            || name.eq_ignore_ascii_case("node_modules")
+            || name.eq_ignore_ascii_case("target")
+        {
             continue;
         }
         let meta = entry.metadata().ok();

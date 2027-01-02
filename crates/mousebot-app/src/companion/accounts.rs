@@ -151,20 +151,28 @@ pub(super) fn controls(s: &CompanionState, p: &ProviderStatus, k: &Kit, prefix: 
     if p.installed && !kind.is_byok() && p.signed_in != Some(false) && s.connecting.is_none() {
         if confirm {
             actions = actions.child(
-                rusty_glass::components::Button::new(&scheme, &format!("{prefix}-cancel-{}", p.id), "Cancel")
-                    .size(rusty_glass::components::Size::ExtraSmall)
-                    .on_press(|s: &mut CompanionState| {
-                        s.signout_confirm = None;
-                        s.connection_note = None;
-                    })
-                    .el(&mut glass),
+                rusty_glass::components::Button::new(
+                    &scheme,
+                    &format!("{prefix}-cancel-{}", p.id),
+                    "Cancel",
+                )
+                .size(rusty_glass::components::Size::ExtraSmall)
+                .on_press(|s: &mut CompanionState| {
+                    s.signout_confirm = None;
+                    s.connection_note = None;
+                })
+                .el(&mut glass),
             );
         }
         actions = actions.child(
             rusty_glass::components::Button::new(
                 &scheme,
                 &format!("{prefix}-out-{}", p.id),
-                if confirm { "Confirm sign out" } else { "Sign out" },
+                if confirm {
+                    "Confirm sign out"
+                } else {
+                    "Sign out"
+                },
             )
             .size(rusty_glass::components::Size::ExtraSmall)
             .disabled(busy || s.discovering_providers)
@@ -253,19 +261,24 @@ pub(super) fn panel(s: &CompanionState, k: &Kit) -> El {
                         ),
                     )
                     .child({
-                        let cancel_btn = rusty_glass::components::Button::new(&scheme, "cancel-account", "Cancel")
-                            .size(rusty_glass::components::Size::ExtraSmall)
-                            .on_press(|s: &mut CompanionState| {
-                                s.adding_account = None;
-                                s.account_name = TextEdit::new("");
-                            })
-                            .el(&mut form_glass);
-                        let add_btn = rusty_glass::components::Button::new(&scheme, "create-account", "Add")
-                            .size(rusty_glass::components::Size::ExtraSmall)
-                            .color(rusty_glass::material3::Role::Primary)
-                            .disabled(busy)
-                            .on_press(|s: &mut CompanionState| s.create_account())
-                            .el(&mut form_glass);
+                        let cancel_btn = rusty_glass::components::Button::new(
+                            &scheme,
+                            "cancel-account",
+                            "Cancel",
+                        )
+                        .size(rusty_glass::components::Size::ExtraSmall)
+                        .on_press(|s: &mut CompanionState| {
+                            s.adding_account = None;
+                            s.account_name = TextEdit::new("");
+                        })
+                        .el(&mut form_glass);
+                        let add_btn =
+                            rusty_glass::components::Button::new(&scheme, "create-account", "Add")
+                                .size(rusty_glass::components::Size::ExtraSmall)
+                                .color(rusty_glass::material3::Role::Primary)
+                                .disabled(busy)
+                                .on_press(|s: &mut CompanionState| s.create_account())
+                                .el(&mut form_glass);
                         form_glass.el(row().gap(6.).child(cancel_btn).child(add_btn))
                     }),
             );
@@ -295,7 +308,11 @@ pub(super) fn panel(s: &CompanionState, k: &Kit) -> El {
                 rusty_glass::components::Button::new(
                     &scheme,
                     "remove-account",
-                    if s.remove_confirm { "Confirm removal" } else { "Remove" },
+                    if s.remove_confirm {
+                        "Confirm removal"
+                    } else {
+                        "Remove"
+                    },
                 )
                 .size(rusty_glass::components::Size::ExtraSmall)
                 .disabled(busy)

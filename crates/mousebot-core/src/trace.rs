@@ -157,7 +157,12 @@ pub struct TraceEvent {
 }
 
 impl TraceEvent {
-    pub fn new(step: usize, kind: TraceEventKind, title: impl Into<String>, content: impl Into<String>) -> Self {
+    pub fn new(
+        step: usize,
+        kind: TraceEventKind,
+        title: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             step,
@@ -263,7 +268,10 @@ impl RunTrace {
             out.push_str(&format!("- **Total Duration**: `{} ms`\n", ms));
         }
         if let Some(ok) = self.success {
-            out.push_str(&format!("- **Outcome**: {}\n", if ok { "SUCCESS" } else { "FAILED" }));
+            out.push_str(&format!(
+                "- **Outcome**: {}\n",
+                if ok { "SUCCESS" } else { "FAILED" }
+            ));
         }
         if let Some(summary) = &self.summary {
             out.push_str(&format!("- **Summary**: {}\n", summary));
@@ -271,19 +279,43 @@ impl RunTrace {
         if self.metrics.has_any_timing() {
             let m = &self.metrics;
             let mut parts = Vec::new();
-            if let Some(v) = m.readiness_ms { parts.push(format!("readiness={}ms", v)); }
-            if let Some(v) = m.first_output_ms { parts.push(format!("first_output={}ms", v)); }
-            if let Some(v) = m.first_valid_command_ms { parts.push(format!("first_cmd={}ms", v)); }
-            if let Some(v) = m.first_dispatch_ms { parts.push(format!("first_dispatch={}ms", v)); }
-            if let Some(v) = m.first_effect_ms { parts.push(format!("first_effect={}ms", v)); }
-            if let Some(v) = m.execution_ms { parts.push(format!("exec={}ms", v)); }
-            if let Some(v) = m.verification_ms { parts.push(format!("verify={}ms", v)); }
-            if let Some(v) = m.cancel_ack_ms { parts.push(format!("cancel_ack={}ms", v)); }
+            if let Some(v) = m.readiness_ms {
+                parts.push(format!("readiness={}ms", v));
+            }
+            if let Some(v) = m.first_output_ms {
+                parts.push(format!("first_output={}ms", v));
+            }
+            if let Some(v) = m.first_valid_command_ms {
+                parts.push(format!("first_cmd={}ms", v));
+            }
+            if let Some(v) = m.first_dispatch_ms {
+                parts.push(format!("first_dispatch={}ms", v));
+            }
+            if let Some(v) = m.first_effect_ms {
+                parts.push(format!("first_effect={}ms", v));
+            }
+            if let Some(v) = m.execution_ms {
+                parts.push(format!("exec={}ms", v));
+            }
+            if let Some(v) = m.verification_ms {
+                parts.push(format!("verify={}ms", v));
+            }
+            if let Some(v) = m.cancel_ack_ms {
+                parts.push(format!("cancel_ack={}ms", v));
+            }
             parts.push(format!("calls={}", m.model_calls));
-            if m.local_actions > 0 { parts.push(format!("local={}", m.local_actions)); }
-            if m.streamed_actions > 0 { parts.push(format!("streamed={}", m.streamed_actions)); }
-            if m.screenshot_bytes > 0 { parts.push(format!("screenshots={}B", m.screenshot_bytes)); }
-            if m.started_before_speech_end { parts.push("pre_speech_end=true".into()); }
+            if m.local_actions > 0 {
+                parts.push(format!("local={}", m.local_actions));
+            }
+            if m.streamed_actions > 0 {
+                parts.push(format!("streamed={}", m.streamed_actions));
+            }
+            if m.screenshot_bytes > 0 {
+                parts.push(format!("screenshots={}B", m.screenshot_bytes));
+            }
+            if m.started_before_speech_end {
+                parts.push("pre_speech_end=true".into());
+            }
             parts.push(format!("state={}", m.verification_state.label()));
             out.push_str(&format!("- **Metrics**: `{}`\n", parts.join(" | ")));
         }
@@ -415,9 +447,15 @@ impl TraceStore {
             if let Some(run) = guard.iter_mut().rev().find(|r| r.run_id == run_id) {
                 let now = Utc::now();
                 run.finished_at = Some(now);
-                let start = run.events.iter().rev().find(|e| e.kind == TraceEventKind::RunStarted)
+                let start = run
+                    .events
+                    .iter()
+                    .rev()
+                    .find(|e| e.kind == TraceEventKind::RunStarted)
                     .map_or(run.started_at, |e| e.timestamp);
-                run.total_ms = Some(run.total_ms.unwrap_or(0) + (now - start).num_milliseconds().max(0) as u64);
+                run.total_ms = Some(
+                    run.total_ms.unwrap_or(0) + (now - start).num_milliseconds().max(0) as u64,
+                );
                 run.success = Some(success);
                 run.summary = Some(summary.into());
                 Some(run.to_markdown())
@@ -448,7 +486,12 @@ impl TraceStore {
     }
 
     pub fn get_run(&self, run_id: &str) -> Option<RunTrace> {
-        self.inner.read().iter().rev().find(|r| r.run_id == run_id).cloned()
+        self.inner
+            .read()
+            .iter()
+            .rev()
+            .find(|r| r.run_id == run_id)
+            .cloned()
     }
 }
 
@@ -461,8 +504,13 @@ mod tests {
         let store = TraceStore::new();
         let id = store.start_run(RunTrace::new("open", "test", "model", "low"));
         for i in 0..4 {
-            if i > 0 { assert_eq!(store.resume(&id, "next"), Some(i)); }
-            store.push_event(&id, TraceEvent::new(i, TraceEventKind::RunStarted, "Command", ""));
+            if i > 0 {
+                assert_eq!(store.resume(&id, "next"), Some(i));
+            }
+            store.push_event(
+                &id,
+                TraceEvent::new(i, TraceEventKind::RunStarted, "Command", ""),
+            );
             store.finish_run(&id, true, "done");
         }
         assert_eq!(store.runs().len(), 1);
@@ -483,7 +531,10 @@ mod tests {
         store.push_event(
             &run_id,
             TraceEvent::new(1, TraceEventKind::ToolCall, "open_url", "Opening YouTube")
-                .with_tool("open_url", serde_json::json!({"url": "https://www.youtube.com/@MrBeast/videos"}))
+                .with_tool(
+                    "open_url",
+                    serde_json::json!({"url": "https://www.youtube.com/@MrBeast/videos"}),
+                )
                 .with_duration(42),
         );
         store.finish_run(&run_id, true, "Navigated to MrBeast videos");
@@ -502,7 +553,12 @@ mod tests {
     #[test]
     fn metrics_and_percentile_stats_export_cleanly() {
         let store = TraceStore::new();
-        let run_id = store.start_run(RunTrace::new("Open YouTube", "antigravity", "gemini-helium", "low"));
+        let run_id = store.start_run(RunTrace::new(
+            "Open YouTube",
+            "antigravity",
+            "gemini-helium",
+            "low",
+        ));
         store.update_metrics(&run_id, |m| {
             m.readiness_ms = Some(12);
             m.first_dispatch_ms = Some(64);

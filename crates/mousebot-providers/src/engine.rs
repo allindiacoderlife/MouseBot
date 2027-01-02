@@ -1,17 +1,17 @@
 use crate::acp::WarmAcpClient;
 use crate::byok::WarmByokClient;
 use crate::claude_stream::WarmClaudeClient;
-use crate::cli_runners::{run_cli_turn_with_opts, CliTurnOptions};
+use crate::cli_runners::{CliTurnOptions, run_cli_turn_with_opts};
 use crate::codex_app::WarmCodexClient;
 use crate::readiness::{ReadinessCache, ReadinessKey};
 use crate::types::{ProviderCapabilities, TurnDelta, TurnRequest, TurnResponse};
 use anyhow::Result;
 use mousebot_core::{ByokConfig, NetworkMonitor, ProviderKind, ReasoningEffort};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, Mutex, Notify};
+use tokio::sync::{Mutex, Notify, mpsc};
 
 /// Unified multi-subscription BYOS + BYOK provider engine with persistent warm sessions across
 /// Antigravity/Cursor/Kiro/OpenCode (ACP), Codex (`app-server`), Claude (`stream-json`),
@@ -281,8 +281,9 @@ impl ProviderEngine {
                     effort,
                     new_session: true,
                     system_prompt: "No tools. Respond only to this connection check.".into(),
-                    prompt: r#"Connection check only. No actions. Return exactly {"done":"READY"}."#
-                        .into(),
+                    prompt:
+                        r#"Connection check only. No actions. Return exactly {"done":"READY"}."#
+                            .into(),
                     images: vec![],
                 };
                 match tokio::time::timeout(
@@ -328,7 +329,12 @@ impl ProviderEngine {
             self.grok_sessions.lock().await.remove(&self.account);
             return;
         }
-        if let Some(client) = self.warm_acp.lock().await.remove(&(kind.clone(), self.account)) {
+        if let Some(client) = self
+            .warm_acp
+            .lock()
+            .await
+            .remove(&(kind.clone(), self.account))
+        {
             client.shutdown().await;
         }
     }
@@ -400,7 +406,14 @@ impl ProviderEngine {
         if kind.is_byok() {
             let text = self
                 .warm_byok
-                .run_sidecar_prompt(kind, byok, model, ReasoningEffort::Low, system_prompt, prompt)
+                .run_sidecar_prompt(
+                    kind,
+                    byok,
+                    model,
+                    ReasoningEffort::Low,
+                    system_prompt,
+                    prompt,
+                )
                 .await?;
             return Ok((!text.trim().is_empty()).then_some(text));
         }
@@ -726,7 +739,10 @@ mod tests {
             ProviderEngine::cli_startup_label(&ProviderKind::Claude),
             Some("Starting Claude CLI…")
         );
-        assert_eq!(ProviderEngine::cli_startup_label(&ProviderKind::OpenAiByok), None);
+        assert_eq!(
+            ProviderEngine::cli_startup_label(&ProviderKind::OpenAiByok),
+            None
+        );
 
         let engine = ProviderEngine::new();
         let scoped = engine.for_account(Some(uuid::Uuid::new_v4()));
@@ -740,7 +756,9 @@ mod tests {
             let g1 = scoped.begin_startup_status(ProviderKind::Antigravity, "Starting agy acp…");
             let g2 = scoped.begin_startup_status(ProviderKind::Codex, "Starting Codex CLI…");
             assert_eq!(
-                engine.startup_status_for(&ProviderKind::Antigravity).as_deref(),
+                engine
+                    .startup_status_for(&ProviderKind::Antigravity)
+                    .as_deref(),
                 Some("Starting agy acp…")
             );
             assert_eq!(

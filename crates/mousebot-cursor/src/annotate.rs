@@ -1,9 +1,9 @@
-use anyhow::{anyhow, Result};
-use crate::panel::{monitor_at, pump_messages, Panel};
+use crate::panel::{Panel, monitor_at, pump_messages};
+use crate::typography::{draw_text as draw_text_premul, inter, measure_text};
+use anyhow::{Result, anyhow};
 use fontdue::Font;
-use crate::typography::{inter, measure_text, draw_text as draw_text_premul};
 use serde::{Deserialize, Serialize};
-use std::sync::{mpsc, OnceLock};
+use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform,
@@ -104,7 +104,9 @@ pub fn show_screen_annotations(
     append: bool,
 ) -> Result<usize> {
     if items.is_empty() {
-        return Err(anyhow!("annotate_screen requires at least one annotation item"));
+        return Err(anyhow!(
+            "annotate_screen requires at least one annotation item"
+        ));
     }
     let count = items.len();
     overlay_tx()?
@@ -199,38 +201,74 @@ fn run_annotate_loop(rx: mpsc::Receiver<AnnotateCmd>) -> Result<()> {
 
 // Lay out callouts once in screen coordinates, before allocating the transparent surface.
 struct Callout {
-    x: i32, y: i32, width: i32, text: String, color: (u8, u8, u8),
+    x: i32,
+    y: i32,
+    width: i32,
+    text: String,
+    color: (u8, u8, u8),
 }
 
 fn callout(item: &AnnotationItem, font: Option<&Font>) -> Option<Callout> {
     let (x, top, bottom, label, color, standalone) = match item {
-        AnnotationItem::Box { x, y, height, label, color, .. } =>
-            (*x, *y, y + height, label.as_ref()?, color, false),
-        AnnotationItem::Circle { cx, cy, rx, ry, label, color } => {
+        AnnotationItem::Box {
+            x,
+            y,
+            height,
+            label,
+            color,
+            ..
+        } => (*x, *y, y + height, label.as_ref()?, color, false),
+        AnnotationItem::Circle {
+            cx,
+            cy,
+            rx,
+            ry,
+            label,
+            color,
+        } => {
             let r = ry.unwrap_or(*rx).abs();
             (cx - rx.abs(), cy - r, cy + r, label.as_ref()?, color, false)
         }
-        AnnotationItem::Arrow { from_x, from_y, label, color, .. } =>
-            (*from_x, *from_y, *from_y, label.as_ref()?, color, false),
+        AnnotationItem::Arrow {
+            from_x,
+            from_y,
+            label,
+            color,
+            ..
+        } => (*from_x, *from_y, *from_y, label.as_ref()?, color, false),
         AnnotationItem::Label { x, y, text, color } => (*x, *y, *y, text, color, true),
         AnnotationItem::Line { .. } => return None,
     };
     let text = label.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty() { return None; }
+    if text.is_empty() {
+        return None;
+    }
     let text = crate::typography::fit(&text, 14., font, 340.);
     let width = measure_text(&text, 14., font).ceil() as i32 + 24;
-    let mut pos = Callout { x, y: if standalone { top } else { top - 38 }, width, text,
-        color: parse_color(color.as_deref()) };
+    let mut pos = Callout {
+        x,
+        y: if standalone { top } else { top - 38 },
+        width,
+        text,
+        color: parse_color(color.as_deref()),
+    };
     if let Some((left, screen_top, right, screen_bottom)) = monitor_at(x, top) {
         pos.x = x.clamp(left + 6, (right - width - 6).max(left + 6));
-        if !standalone && pos.y < screen_top + 6 { pos.y = bottom + 8; }
-        pos.y = pos.y.clamp(screen_top + 6, (screen_bottom - 36).max(screen_top + 6));
+        if !standalone && pos.y < screen_top + 6 {
+            pos.y = bottom + 8;
+        }
+        pos.y = pos
+            .y
+            .clamp(screen_top + 6, (screen_bottom - 36).max(screen_top + 6));
     }
     Some(pos)
 }
 
 pub fn compute_bounds(items: &[AnnotationItem]) -> Option<(i32, i32, i32, i32)> {
-    let labels = items.iter().filter_map(|item| callout(item, inter(true))).collect::<Vec<_>>();
+    let labels = items
+        .iter()
+        .filter_map(|item| callout(item, inter(true)))
+        .collect::<Vec<_>>();
     bounds(items, &labels)
 }
 
@@ -244,7 +282,13 @@ fn bounds(items: &[AnnotationItem], labels: &[Callout]) -> Option<(i32, i32, i32
     };
     for item in items {
         match item {
-            AnnotationItem::Box { x, y, width, height, .. } => {
+            AnnotationItem::Box {
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => {
                 include(*x, *y);
                 include(x + (*width).max(6), y + (*height).max(6));
             }
@@ -253,12 +297,20 @@ fn bounds(items: &[AnnotationItem], labels: &[Callout]) -> Option<(i32, i32, i32
                 include(cx - rx.abs(), cy - ry);
                 include(cx + rx.abs(), cy + ry);
             }
-            AnnotationItem::Arrow { from_x, from_y, to_x, to_y, .. } => {
+            AnnotationItem::Arrow {
+                from_x,
+                from_y,
+                to_x,
+                to_y,
+                ..
+            } => {
                 include(*from_x, *from_y);
                 include(*to_x, *to_y);
             }
             AnnotationItem::Line { points, .. } => {
-                for &(x, y) in points { include(x, y); }
+                for &(x, y) in points {
+                    include(x, y);
+                }
             }
             AnnotationItem::Label { .. } => {}
         }
@@ -267,12 +319,22 @@ fn bounds(items: &[AnnotationItem], labels: &[Callout]) -> Option<(i32, i32, i32
         include(label.x, label.y);
         include(label.x + label.width, label.y + 30);
     }
-    if l == i32::MAX { return None; }
-    Some((l - 20, t - 20, (r - l + 40).clamp(16, 3840), (b - t + 40).clamp(16, 2160)))
+    if l == i32::MAX {
+        return None;
+    }
+    Some((
+        l - 20,
+        t - 20,
+        (r - l + 40).clamp(16, 3840),
+        (b - t + 40).clamp(16, 2160),
+    ))
 }
 
 fn render_annotations(items: &[AnnotationItem], font: Option<&Font>) -> Option<(i32, i32, Pixmap)> {
-    let labels = items.iter().filter_map(|item| callout(item, font)).collect::<Vec<_>>();
+    let labels = items
+        .iter()
+        .filter_map(|item| callout(item, font))
+        .collect::<Vec<_>>();
     let (ox, oy, w, h) = bounds(items, &labels)?;
     let mut pixmap = Pixmap::new(w as u32, h as u32)?;
 
@@ -311,12 +373,14 @@ fn render_annotations(items: &[AnnotationItem], font: Option<&Font>) -> Option<(
                     pixmap.stroke_path(
                         &path,
                         &border,
-                        &Stroke { width: 2.0, ..Stroke::default() },
+                        &Stroke {
+                            width: 2.0,
+                            ..Stroke::default()
+                        },
                         Transform::identity(),
                         None,
                     );
                 }
-
             }
 
             AnnotationItem::Circle {
@@ -345,12 +409,14 @@ fn render_annotations(items: &[AnnotationItem], font: Option<&Font>) -> Option<(
                     pixmap.stroke_path(
                         &path,
                         &border,
-                        &Stroke { width: 2.0, ..Stroke::default() },
+                        &Stroke {
+                            width: 2.0,
+                            ..Stroke::default()
+                        },
                         Transform::identity(),
                         None,
                     );
                 }
-
             }
 
             AnnotationItem::Arrow {
@@ -412,7 +478,6 @@ fn render_annotations(items: &[AnnotationItem], font: Option<&Font>) -> Option<(
                     hp.anti_alias = true;
                     pixmap.fill_path(&head, &hp, FillRule::Winding, Transform::identity(), None);
                 }
-
             }
 
             AnnotationItem::Line {
@@ -458,18 +523,58 @@ fn render_annotations(items: &[AnnotationItem], font: Option<&Font>) -> Option<(
         let w = label.width as f32;
         let mut paint = Paint::default();
         for (spread, dy, alpha) in [(4., 2., 12), (2., 1., 21), (1., 1., 32)] {
-            let path = rounded_rect(x - spread, y + dy - spread, w + spread * 2., 30. + spread * 2., 8. + spread)?;
+            let path = rounded_rect(
+                x - spread,
+                y + dy - spread,
+                w + spread * 2.,
+                30. + spread * 2.,
+                8. + spread,
+            )?;
             paint.set_color(Color::from_rgba8(0, 0, 0, alpha));
-            pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+            pixmap.fill_path(
+                &path,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
         let path = rounded_rect(x, y, w, 30., 8.)?;
         let (r, g, b) = label.color;
-        paint.set_color(Color::from_rgba8(15 + r / 24, 15 + g / 24, 15 + b / 24, 255));
-        pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        paint.set_color(Color::from_rgba8(
+            15 + r / 24,
+            15 + g / 24,
+            15 + b / 24,
+            255,
+        ));
+        pixmap.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
         paint.set_color(Color::from_rgba8(255, 255, 255, 65));
-        pixmap.stroke_path(&path, &paint, &Stroke { width: 1., ..Stroke::default() }, Transform::identity(), None);
+        pixmap.stroke_path(
+            &path,
+            &paint,
+            &Stroke {
+                width: 1.,
+                ..Stroke::default()
+            },
+            Transform::identity(),
+            None,
+        );
         if let Some(f) = font {
-            draw_text_premul(&mut pixmap, f, &label.text, 14., x as i32 + 12, y as i32 + 20, (250,250,251));
+            draw_text_premul(
+                &mut pixmap,
+                f,
+                &label.text,
+                14.,
+                x as i32 + 12,
+                y as i32 + 20,
+                (250, 250, 251),
+            );
         }
     }
     Some((ox, oy, pixmap))
@@ -477,10 +582,16 @@ fn render_annotations(items: &[AnnotationItem], font: Option<&Font>) -> Option<(
 
 pub fn preview(path: &str) -> Result<()> {
     let item = AnnotationItem::Box {
-        x: 150, y: 180, width: 268, height: 36, label: Some("Quarterly report.pdf".into()),
-        color: None, fill_alpha: None,
+        x: 150,
+        y: 180,
+        width: 268,
+        height: 36,
+        label: Some("Quarterly report.pdf".into()),
+        color: None,
+        fill_alpha: None,
     };
-    let (_, _, pm) = render_annotations(&[item], inter(true)).ok_or_else(|| anyhow!("No annotation"))?;
+    let (_, _, pm) =
+        render_annotations(&[item], inter(true)).ok_or_else(|| anyhow!("No annotation"))?;
     pm.save_png(path)?;
     Ok(())
 }

@@ -129,7 +129,9 @@ mod tests {
 
         guard.set_mode(VoiceFeedbackMode::Brief);
         assert_eq!(
-            guard.begin_utterance("Opened YouTube and found Popular", 800).as_deref(),
+            guard
+                .begin_utterance("Opened YouTube and found Popular", 800)
+                .as_deref(),
             Some("Opened YouTube and found Popular")
         );
         assert!(guard.is_speaking());

@@ -29,7 +29,11 @@ impl ModelPromptProfile {
         let m = model.trim().to_ascii_lowercase();
         let is_low = effort == ReasoningEffort::Low;
 
-        if m.contains("luna") || (matches!(provider, ProviderKind::Codex | ProviderKind::OpenAiByok) && is_low && (m.contains("mini") || m.contains("nano") || m.contains("gpt-6"))) {
+        if m.contains("luna")
+            || (matches!(provider, ProviderKind::Codex | ProviderKind::OpenAiByok)
+                && is_low
+                && (m.contains("mini") || m.contains("nano") || m.contains("gpt-6")))
+        {
             return Self {
                 family: ModelFamily::Gpt6LunaLow,
                 label: "GPT-6 Luna Low",
@@ -38,7 +42,13 @@ impl ModelPromptProfile {
             };
         }
 
-        if m.contains("helium") || (matches!(provider, ProviderKind::Antigravity | ProviderKind::GeminiByok) && is_low && m.contains("flash")) {
+        if m.contains("helium")
+            || (matches!(
+                provider,
+                ProviderKind::Antigravity | ProviderKind::GeminiByok
+            ) && is_low
+                && m.contains("flash"))
+        {
             return Self {
                 family: ModelFamily::GeminiHeliumLow,
                 label: "Gemini Helium Low",
@@ -47,7 +57,9 @@ impl ModelPromptProfile {
             };
         }
 
-        if m.contains("haiku") || (matches!(provider, ProviderKind::Claude | ProviderKind::AnthropicByok) && is_low) {
+        if m.contains("haiku")
+            || (matches!(provider, ProviderKind::Claude | ProviderKind::AnthropicByok) && is_low)
+        {
             return Self {
                 family: ModelFamily::ClaudeHaiku,
                 label: "Claude Haiku / Low",
@@ -56,7 +68,12 @@ impl ModelPromptProfile {
             };
         }
 
-        if m.contains("qwen") || m.contains("llava") || m.contains("internvl") || m.contains("local") || m.contains("ollama") {
+        if m.contains("qwen")
+            || m.contains("llava")
+            || m.contains("internvl")
+            || m.contains("local")
+            || m.contains("ollama")
+        {
             return Self {
                 family: ModelFamily::LocalVlm,
                 label: "Local VLM",
@@ -130,7 +147,11 @@ impl EscalationTracker {
 
     /// Resolves the model ID to use for the upcoming turn. If an escalation turn is armed,
     /// consumes it immediately so the *following* turn drops right back to `base_model`.
-    pub fn select_turn_model<'a>(&mut self, base_model: &'a str, escalation_model: &'a str) -> (&'a str, bool) {
+    pub fn select_turn_model<'a>(
+        &mut self,
+        base_model: &'a str,
+        escalation_model: &'a str,
+    ) -> (&'a str, bool) {
         let esc = escalation_model.trim();
         if self.escalate_next && !esc.is_empty() && !esc.eq_ignore_ascii_case(base_model.trim()) {
             self.escalate_next = false;
@@ -150,16 +171,44 @@ mod tests {
     fn preserves_shared_prompt_prefix_for_prompt_caching() {
         let base = "BASE SYSTEM PROMPT";
         for (prov, model, effort, fam) in [
-            (ProviderKind::Codex, "gpt-6-luna", ReasoningEffort::Low, ModelFamily::Gpt6LunaLow),
-            (ProviderKind::Antigravity, "gemini-helium", ReasoningEffort::Low, ModelFamily::GeminiHeliumLow),
-            (ProviderKind::Claude, "claude-haiku-5-5", ReasoningEffort::Low, ModelFamily::ClaudeHaiku),
-            (ProviderKind::OpenAiByok, "qwen3-vl-8b", ReasoningEffort::Low, ModelFamily::LocalVlm),
-            (ProviderKind::Codex, "gpt-6-pro", ReasoningEffort::High, ModelFamily::Standard),
+            (
+                ProviderKind::Codex,
+                "gpt-6-luna",
+                ReasoningEffort::Low,
+                ModelFamily::Gpt6LunaLow,
+            ),
+            (
+                ProviderKind::Antigravity,
+                "gemini-helium",
+                ReasoningEffort::Low,
+                ModelFamily::GeminiHeliumLow,
+            ),
+            (
+                ProviderKind::Claude,
+                "claude-haiku-5-5",
+                ReasoningEffort::Low,
+                ModelFamily::ClaudeHaiku,
+            ),
+            (
+                ProviderKind::OpenAiByok,
+                "qwen3-vl-8b",
+                ReasoningEffort::Low,
+                ModelFamily::LocalVlm,
+            ),
+            (
+                ProviderKind::Codex,
+                "gpt-6-pro",
+                ReasoningEffort::High,
+                ModelFamily::Standard,
+            ),
         ] {
             let prof = ModelPromptProfile::for_model(&prov, model, effort);
             assert_eq!(prof.family, fam);
             let full = prof.build_system_prompt(base);
-            assert!(full.starts_with(base), "cache prefix must stay byte-identical");
+            assert!(
+                full.starts_with(base),
+                "cache prefix must stay byte-identical"
+            );
             assert!(prof.addendum.len() < 700, "addendum must stay compact");
         }
     }
@@ -167,13 +216,22 @@ mod tests {
     #[test]
     fn escalates_for_single_recovery_turn_then_returns_to_cheap_model() {
         let mut tracker = EscalationTracker::new(2);
-        assert_eq!(tracker.select_turn_model("gemini-helium", "gemini-neon"), ("gemini-helium", false));
+        assert_eq!(
+            tracker.select_turn_model("gemini-helium", "gemini-neon"),
+            ("gemini-helium", false)
+        );
         assert!(!tracker.record_stuck("gemini-neon"));
         assert!(tracker.record_stuck("gemini-neon"));
         // Next turn escalates ONCE
-        assert_eq!(tracker.select_turn_model("gemini-helium", "gemini-neon"), ("gemini-neon", true));
+        assert_eq!(
+            tracker.select_turn_model("gemini-helium", "gemini-neon"),
+            ("gemini-neon", true)
+        );
         // Immediately returns to cheap model on following turn!
-        assert_eq!(tracker.select_turn_model("gemini-helium", "gemini-neon"), ("gemini-helium", false));
+        assert_eq!(
+            tracker.select_turn_model("gemini-helium", "gemini-neon"),
+            ("gemini-helium", false)
+        );
         // Progress resets streak cleanly
         tracker.record_stuck("gemini-neon");
         tracker.record_progress();

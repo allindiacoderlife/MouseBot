@@ -1,5 +1,5 @@
-use super::*;
 use super::theme::*;
+use super::*;
 
 pub(super) fn build_custom_titlebar(s: &CompanionState) -> El {
     let win_btn = |key: &'static str, ic: &'static Icon, hover_bg: Color, label: &'static str| {
@@ -102,13 +102,14 @@ pub(super) fn build_custom_titlebar(s: &CompanionState) -> El {
                 .on_press(|_: &mut CompanionState, tx: &mut Tx| tx.toggle_maximized()),
         )
         .child(
-            win_btn("win-close", &ICON_WIN_CLOSE, Color::srgb(0xB91C1C), "Close")
-                .on_press(|s: &mut CompanionState, tx: &mut Tx| {
+            win_btn("win-close", &ICON_WIN_CLOSE, Color::srgb(0xB91C1C), "Close").on_press(
+                |s: &mut CompanionState, tx: &mut Tx| {
                     // `close_window` skips the close-request hook, so check here as well.
                     if !s.hide_to_tray(crate::notch::tray_ready()) {
                         tx.close_window();
                     }
-                }),
+                },
+            ),
         )
 }
 
@@ -129,12 +130,12 @@ pub(super) fn speech_model_banner(s: &CompanionState, k: &Kit) -> Option<El> {
                     .color(text_primary()),
             )
             .child(
-                row()
-                    .w(160.0)
-                    .h(5.0)
-                    .radius(2.5)
-                    .fill(bg_hover())
-                    .child(el().w(1.6 * p as f32).h(5.0).radius(2.5).fill(text_primary())),
+                row().w(160.0).h(5.0).radius(2.5).fill(bg_hover()).child(
+                    el().w(1.6 * p as f32)
+                        .h(5.0)
+                        .radius(2.5)
+                        .fill(text_primary()),
+                ),
             )
     } else {
         row()
@@ -154,12 +155,13 @@ pub(super) fn speech_model_banner(s: &CompanionState, k: &Kit) -> Option<El> {
                             .color(text_primary()),
                     )
                     .child(
-                        text(
-                            s.setup_error
-                                .clone()
-                                .unwrap_or_else(|| format!("{} speech recognition on this computer ({} MB).",
-                                    s.speech_model.languages(), crate::install::download_mb(s.speech_model, true))),
-                        )
+                        text(s.setup_error.clone().unwrap_or_else(|| {
+                            format!(
+                                "{} speech recognition on this computer ({} MB).",
+                                s.speech_model.languages(),
+                                crate::install::download_mb(s.speech_model, true)
+                            )
+                        }))
                         .font(inter_style(11.5, 400.0).lh(15.0))
                         .color(text_muted())
                         .truncate(),
@@ -176,20 +178,15 @@ pub(super) fn speech_model_banner(s: &CompanionState, k: &Kit) -> Option<El> {
     };
 
     Some(
-        row()
-            .w_full()
-            .px(24.0)
-            .pt(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .px(14.0)
-                    .py(10.0)
-                    .radius(10.0)
-                    .fill(bg_surface())
-                    .border(1.0, border_strong())
-                    .child(content),
-            ),
+        row().w_full().px(24.0).pt(12.0).child(
+            row()
+                .w_full()
+                .px(14.0)
+                .py(10.0)
+                .radius(10.0)
+                .fill(bg_surface())
+                .border(1.0, border_strong())
+                .child(content),
+        ),
     )
 }
-

@@ -7,7 +7,7 @@
 //! - Window-pinned stream guard pausing queued stream steps across window switches.
 //! - Speculative first-press candidate scoring & risk prefetch while the planner streams.
 
-use mousebot_providers::{is_consequential_step, PlannedStep};
+use mousebot_providers::{PlannedStep, is_consequential_step};
 use mousebot_uia::{Rect, UiLayer, UiNode, UiSnapshot};
 use std::collections::HashSet;
 
@@ -83,8 +83,12 @@ pub fn has_browser_downloads_popup(snap: &UiSnapshot) -> bool {
             || low.contains("downloads popup")
             || low.contains("recent downloads");
         let is_downloads_overlay = low == "downloads"
-            && matches!(n.layer, Some(UiLayer::Dialog | UiLayer::Sheet | UiLayer::Menu))
-            || (low == "downloads" && matches!(n.role.as_str(), "win" | "pane" | "group" | "dialog"));
+            && matches!(
+                n.layer,
+                Some(UiLayer::Dialog | UiLayer::Sheet | UiLayer::Menu)
+            )
+            || (low == "downloads"
+                && matches!(n.role.as_str(), "win" | "pane" | "group" | "dialog"));
         is_popup_phrase || is_downloads_overlay
     })
 }
@@ -103,8 +107,20 @@ pub fn is_download_or_popup_trigger(step: &PlannedStep, snap: Option<&UiSnapshot
         return true;
     }
     const TRIGGER_KWS: &[&str] = &[
-        "download", "baixar", "export", "pdf", "save", "salvar", "arquivo", "anexo", "dropdown",
-        "select", "selecionar", "menu", "year", "ano",
+        "download",
+        "baixar",
+        "export",
+        "pdf",
+        "save",
+        "salvar",
+        "arquivo",
+        "anexo",
+        "dropdown",
+        "select",
+        "selecionar",
+        "menu",
+        "year",
+        "ano",
     ];
     if let Some(n) = name {
         let low = n.to_ascii_lowercase();
@@ -352,7 +368,10 @@ impl WindowPinnedStreamGuard {
         if !self.awaiting_window_refresh {
             return false;
         }
-        !matches!(step.tool.as_str(), "inspect" | "screenshot" | "wait" | "done")
+        !matches!(
+            step.tool.as_str(),
+            "inspect" | "screenshot" | "wait" | "done"
+        )
     }
 
     pub fn pinned_hwnd(&self) -> isize {
@@ -372,8 +391,8 @@ pub struct FirstPressPrefetch {
 }
 
 const STOP_WORDS: &[&str] = &[
-    "a", "an", "the", "to", "of", "in", "on", "for", "and", "or", "my", "this", "that", "it",
-    "is", "be", "click", "press", "tap", "hit", "open", "please", "can", "you",
+    "a", "an", "the", "to", "of", "in", "on", "for", "and", "or", "my", "this", "that", "it", "is",
+    "be", "click", "press", "tap", "hit", "open", "please", "can", "you",
 ];
 
 fn content_words(text: &str) -> HashSet<String> {
@@ -411,7 +430,10 @@ pub fn guess_first_press(task: &str, snap: &UiSnapshot) -> Option<FirstPressPref
 
     scored.sort_by(|a, b| b.0.cmp(&a.0));
     let (best_score, best) = *scored.first()?;
-    if scored.get(1).is_some_and(|(second, _)| *second == best_score) {
+    if scored
+        .get(1)
+        .is_some_and(|(second, _)| *second == best_score)
+    {
         return None;
     }
     let args = serde_json::json!({ "id": best.id, "name": best.name });
@@ -460,7 +482,10 @@ mod tests {
     fn postcondition_halts_on_unexpected_dialog_or_failed_expect_text() {
         let before = mk_snap(vec![btn("e1", "Save", None)], "Editor");
         let with_dialog = mk_snap(
-            vec![btn("e1", "Save", None), btn("e2", "Overwrite?", Some(UiLayer::Dialog))],
+            vec![
+                btn("e1", "Save", None),
+                btn("e2", "Overwrite?", Some(UiLayer::Dialog)),
+            ],
             "Editor",
         );
         let step = PlannedStep {
@@ -489,9 +514,18 @@ mod tests {
 
     #[test]
     fn quick_click_pipelines_safe_numbered_clicks_and_rejects_consequential_or_checked_steps() {
-        let s1 = PlannedStep { tool: "click".into(), args: json!({"id": "e1", "name": "7"}) };
-        let s2 = PlannedStep { tool: "click".into(), args: json!({"id": "e2", "name": "Plus"}) };
-        let s_send = PlannedStep { tool: "click".into(), args: json!({"id": "e3", "name": "Send"}) };
+        let s1 = PlannedStep {
+            tool: "click".into(),
+            args: json!({"id": "e1", "name": "7"}),
+        };
+        let s2 = PlannedStep {
+            tool: "click".into(),
+            args: json!({"id": "e2", "name": "Plus"}),
+        };
+        let s_send = PlannedStep {
+            tool: "click".into(),
+            args: json!({"id": "e3", "name": "Send"}),
+        };
         let s_checked = PlannedStep {
             tool: "click".into(),
             args: json!({"id": "e1", "expect_text": "7"}),
@@ -504,8 +538,14 @@ mod tests {
     #[test]
     fn window_pinned_stream_guard_holds_clicks_after_window_switch_until_refresh() {
         let mut guard = WindowPinnedStreamGuard::new(100);
-        let open = PlannedStep { tool: "open_app".into(), args: json!({"app": "Calculator"}) };
-        let click = PlannedStep { tool: "click".into(), args: json!({"id": "e1"}) };
+        let open = PlannedStep {
+            tool: "open_app".into(),
+            args: json!({"app": "Calculator"}),
+        };
+        let click = PlannedStep {
+            tool: "click".into(),
+            args: json!({"id": "e1"}),
+        };
         assert!(!guard.should_hold_stream_step(&click));
         guard.note_dispatched(&open);
         assert!(guard.should_hold_stream_step(&click));
@@ -533,13 +573,23 @@ mod tests {
         assert!(del.is_consequential);
 
         // Tie returns None
-        let tie_snap = mk_snap(vec![btn("e1", "Open File", None), btn("e2", "Open Folder", None)], "App");
+        let tie_snap = mk_snap(
+            vec![btn("e1", "Open File", None), btn("e2", "Open Folder", None)],
+            "App",
+        );
         assert!(guess_first_press("Open", &tie_snap).is_none());
     }
 
     #[test]
-    fn halts_batch_when_browser_downloads_popup_or_dropdown_appears_and_blocks_download_quick_click() {
-        let mut before = mk_snap(vec![btn("e1", "Download PDF", None), btn("e2", "Download PDF", None)], "Tax Portal - Edge");
+    fn halts_batch_when_browser_downloads_popup_or_dropdown_appears_and_blocks_download_quick_click()
+     {
+        let mut before = mk_snap(
+            vec![
+                btn("e1", "Download PDF", None),
+                btn("e2", "Download PDF", None),
+            ],
+            "Tax Portal - Edge",
+        );
         before.window.process_name = if cfg!(target_os = "macos") {
             "Microsoft Edge"
         } else {
@@ -548,8 +598,14 @@ mod tests {
         .into();
 
         // Download icon clicks must NEVER skip post-action observation via quick-click!
-        let dl1 = PlannedStep { tool: "click".into(), args: json!({"id": "e1", "name": "Download PDF"}) };
-        let dl2 = PlannedStep { tool: "click".into(), args: json!({"id": "e2", "name": "Download PDF"}) };
+        let dl1 = PlannedStep {
+            tool: "click".into(),
+            args: json!({"id": "e1", "name": "Download PDF"}),
+        };
+        let dl2 = PlannedStep {
+            tool: "click".into(),
+            args: json!({"id": "e2", "name": "Download PDF"}),
+        };
         assert!(is_download_or_popup_trigger(&dl1, Some(&before)));
         assert!(!can_quick_click_next(&dl1, &dl2, Some(&before)));
 
@@ -564,7 +620,9 @@ mod tests {
 
         // Opening a dropdown menu mid-batch also halts so the agent sees & scrolls live options
         let mut after_menu = before.clone();
-        after_menu.nodes.push(btn("e50", "2022", Some(UiLayer::Menu)));
+        after_menu
+            .nodes
+            .push(btn("e50", "2022", Some(UiLayer::Menu)));
         assert!(matches!(
             verify_step_postcondition(&dl1, Some(&before), &after_menu, false),
             PlanStepVerdict::Halt { ref reason } if reason.contains("dropdown/menu")

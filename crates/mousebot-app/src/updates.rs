@@ -11,10 +11,10 @@
 //!   silently trusting unsigned GitHub hashes.
 
 use crate::package::{self, ASSET};
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{Context, Result, anyhow, ensure};
 use base64::Engine;
 use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
+use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -322,7 +322,14 @@ pub async fn check() -> Result<String> {
     );
     let sig_text = std::str::from_utf8(&sig_bytes_raw).context("Signature file is not UTF-8")?;
     let signature = parse_signature_bytes(sig_text)?;
-    verify_release_signature(&pubkey, &next.tag_name, ASSET, next.size, &next.hash, &signature)?;
+    verify_release_signature(
+        &pubkey,
+        &next.tag_name,
+        ASSET,
+        next.size,
+        &next.hash,
+        &signature,
+    )?;
 
     // 2. Download installer and verify exact byte size + SHA-256 matching the signed manifest!
     let dir = package::updates_dir()?;
@@ -346,7 +353,14 @@ pub async fn check() -> Result<String> {
         "Update hash verification failed"
     );
     // Re-verify Ed25519 signature against the actually computed local digest before staging!
-    verify_release_signature(&pubkey, &next.tag_name, ASSET, size, &computed_hash, &signature)?;
+    verify_release_signature(
+        &pubkey,
+        &next.tag_name,
+        ASSET,
+        size,
+        &computed_hash,
+        &signature,
+    )?;
 
     let label = format!("Version {} ready (verified signature)", next.version);
     *PENDING.lock() = Some(Pending {
@@ -377,7 +391,13 @@ fn install(next: Pending, restart: bool) -> Result<()> {
         Err(_) => Ok(()),
         Ok(target) => verify_file(&next.file, &next.hash)
             .and_then(|_| package::replace_bundle(&target, &next.file))
-            .and_then(|_| if restart { package::launch(&target) } else { Ok(()) }),
+            .and_then(|_| {
+                if restart {
+                    package::launch(&target)
+                } else {
+                    Ok(())
+                }
+            }),
     };
     let _ = std::fs::remove_file(next.file);
     result
@@ -401,12 +421,7 @@ fn install(next: Pending, restart: bool) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn replace_image(
-    target: &Path,
-    staged: &Path,
-    hash: &str,
-    restart: bool,
-) -> Result<()> {
+fn replace_image(target: &Path, staged: &Path, hash: &str, restart: bool) -> Result<()> {
     verify_file(staged, hash)?;
     // Rename our own image on exit. Never overwrite another running application.
     let backup = target.with_extension("previous.exe");
@@ -504,7 +519,9 @@ mod tests {
         // 3. Version rollback / tag relabeling fails!
         assert!(verify_release_signature(&pubkey, "v3.0.1", ASSET, size, &sha_hex, &sig).is_err());
         // 4. Signature verified against wrong public key fails!
-        assert!(verify_release_signature(&other_pubkey, "v3.0.0", ASSET, size, &sha_hex, &sig).is_err());
+        assert!(
+            verify_release_signature(&other_pubkey, "v3.0.0", ASSET, size, &sha_hex, &sig).is_err()
+        );
 
         std::fs::remove_dir_all(dir)?;
         Ok(())

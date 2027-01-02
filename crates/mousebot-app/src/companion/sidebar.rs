@@ -1,6 +1,6 @@
-use super::*;
 use super::theme::*;
 use super::widgets::*;
+use super::*;
 
 pub(super) fn build_sidebar(s: &CompanionState, _k: &Kit) -> El {
     let scheme = glass_scheme();
@@ -54,14 +54,26 @@ pub(super) fn build_sidebar(s: &CompanionState, _k: &Kit) -> El {
             .gap(10.0)
             .items_center()
             .radius(999.0)
-            .fill(if active { active_pill_fill } else { Color::TRANSPARENT })
+            .fill(if active {
+                active_pill_fill
+            } else {
+                Color::TRANSPARENT
+            })
             .hover(if active { active_pill_fill } else { hover_film })
             .on_press(move |s: &mut CompanionState| s.tab = tab)
-            .child(icon(ic, 15.0).color(if active { active_pill_text } else { text_muted() }))
+            .child(icon(ic, 15.0).color(if active {
+                active_pill_text
+            } else {
+                text_muted()
+            }))
             .child(
                 text(label)
                     .font(inter_style(13.0, if active { 600.0 } else { 450.0 }).lh(16.0))
-                    .color(if active { active_pill_text } else { text_primary() }),
+                    .color(if active {
+                        active_pill_text
+                    } else {
+                        text_primary()
+                    }),
             )
     };
 
@@ -70,8 +82,18 @@ pub(super) fn build_sidebar(s: &CompanionState, _k: &Kit) -> El {
         .w_full()
         .px(10.0)
         .gap(3.0)
-        .child(nav_item("Timeline", &ICON_TIMELINE, ActiveTab::Timeline, "nav-timeline"))
-        .child(nav_item("Settings", &ICON_MODELS, ActiveTab::Models, "nav-models"));
+        .child(nav_item(
+            "Timeline",
+            &ICON_TIMELINE,
+            ActiveTab::Timeline,
+            "nav-timeline",
+        ))
+        .child(nav_item(
+            "Settings",
+            &ICON_MODELS,
+            ActiveTab::Models,
+            "nav-models",
+        ));
 
     // Recent Runs list
     let mut runs_list = col().w_full().gap(4.0);
@@ -88,12 +110,27 @@ pub(super) fn build_sidebar(s: &CompanionState, _k: &Kit) -> El {
         for run in s.runs.iter().rev().take(24) {
             let rid = run.run_id.clone();
             let selected = s.selected_run_id.as_deref() == Some(run.run_id.as_str());
-            let dot = if run.success.is_none() { active_pill_text } else { text_dim() };
-            let commands = run.events.iter().filter(|e| e.kind == TraceEventKind::RunStarted).count();
-            let meta = if commands > 1 {
-                format!("{commands} commands  ·  {:.1} s", run.total_ms.unwrap_or(0) as f64 / 1000.)
+            let dot = if run.success.is_none() {
+                active_pill_text
             } else {
-                format!("{}  ·  {:.1} s", short_model(&run.model), run.total_ms.unwrap_or(0) as f64 / 1000.)
+                text_dim()
+            };
+            let commands = run
+                .events
+                .iter()
+                .filter(|e| e.kind == TraceEventKind::RunStarted)
+                .count();
+            let meta = if commands > 1 {
+                format!(
+                    "{commands} commands  ·  {:.1} s",
+                    run.total_ms.unwrap_or(0) as f64 / 1000.
+                )
+            } else {
+                format!(
+                    "{}  ·  {:.1} s",
+                    short_model(&run.model),
+                    run.total_ms.unwrap_or(0) as f64 / 1000.
+                )
             };
             runs_list = runs_list.child(
                 col()
@@ -103,8 +140,16 @@ pub(super) fn build_sidebar(s: &CompanionState, _k: &Kit) -> El {
                     .py(8.0)
                     .gap(3.0)
                     .radius(12.0)
-                    .fill(if selected { active_pill_fill } else { Color::TRANSPARENT })
-                    .hover(if selected { active_pill_fill } else { hover_film })
+                    .fill(if selected {
+                        active_pill_fill
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover(if selected {
+                        active_pill_fill
+                    } else {
+                        hover_film
+                    })
                     .on_press(move |s: &mut CompanionState| {
                         s.selected_run_id = Some(rid.clone());
                         s.tab = ActiveTab::Timeline;
@@ -118,7 +163,11 @@ pub(super) fn build_sidebar(s: &CompanionState, _k: &Kit) -> El {
                             .child(
                                 text(truncate(&run.goal, 26))
                                     .font(inter_style(12.2, 500.0).lh(15.0))
-                                    .color(if selected { active_pill_text } else { text_primary() })
+                                    .color(if selected {
+                                        active_pill_text
+                                    } else {
+                                        text_primary()
+                                    })
                                     .truncate()
                                     .grow(1.0)
                                     .shrink()
@@ -293,9 +342,5 @@ pub(super) fn build_sidebar(s: &CompanionState, _k: &Kit) -> El {
         .w(228.0)
         .h_full();
 
-    row()
-        .h_full()
-        .pl(10.0)
-        .py(10.0)
-        .child(sb_glass.el(panel))
+    row().h_full().pl(10.0).py(10.0).child(sb_glass.el(panel))
 }

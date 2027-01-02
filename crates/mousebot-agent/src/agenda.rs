@@ -67,9 +67,22 @@ pub(crate) fn unfinished_request(s: &str) -> bool {
         return true;
     }
     let text = clean(s);
-    ["draw a", "draw an", "draw the", "paint a", "sketch a", "open the",
-     "find the", "search for", "show me where", "make a", "create a", "like a"]
-        .iter().any(|tail| text == *tail || text.ends_with(&format!(" {tail}")))
+    [
+        "draw a",
+        "draw an",
+        "draw the",
+        "paint a",
+        "sketch a",
+        "open the",
+        "find the",
+        "search for",
+        "show me where",
+        "make a",
+        "create a",
+        "like a",
+    ]
+    .iter()
+    .any(|tail| text == *tail || text.ends_with(&format!(" {tail}")))
 }
 
 /// A finished sentence that changes the work already planned, such as "make it red" or "but don't
@@ -86,14 +99,28 @@ pub(crate) fn revises_plan(planned_for: &SteerEvent, ev: &SteerEvent) -> bool {
     let raw = clean(&ev.text);
     let english = mousebot_core::russian::interpret(&raw);
     let mut text = english.as_deref().unwrap_or(&raw);
-    while let Some(rest) = ["okay", "ok", "please", "uh", "um", "so", "well"].iter()
-        .find_map(|lead| text.strip_prefix(lead).filter(|rest| rest.starts_with([' ', ','])))
+    while let Some(rest) = ["okay", "ok", "please", "uh", "um", "so", "well"]
+        .iter()
+        .find_map(|lead| {
+            text.strip_prefix(lead)
+                .filter(|rest| rest.starts_with([' ', ',']))
+        })
     {
         text = rest.trim_start_matches([' ', ',']);
     }
     [
-        "make it ", "make that ", "change it ", "change the ", "use ", "click use ", "like use ",
-        "i meant ", "i mean ", "but ", "and don't ", "and do not ",
+        "make it ",
+        "make that ",
+        "change it ",
+        "change the ",
+        "use ",
+        "click use ",
+        "like use ",
+        "i meant ",
+        "i mean ",
+        "but ",
+        "and don't ",
+        "and do not ",
     ]
     .iter()
     .any(|start| text.starts_with(start))
@@ -199,7 +226,11 @@ pub(crate) fn route(active: &SteerEvent, ev: &SteerEvent) -> Option<Change> {
                 continue;
             }
             let rest = tail.trim_start_matches([' ', ',', '.']);
-            let rest = rest.strip_prefix("and ").or_else(|| rest.strip_prefix("и ")).unwrap_or(rest).trim();
+            let rest = rest
+                .strip_prefix("and ")
+                .or_else(|| rest.strip_prefix("и "))
+                .unwrap_or(rest)
+                .trim();
             let rest_clean = rest
                 .trim_start_matches("scratches ")
                 .trim_start_matches("scratch ")
@@ -319,7 +350,8 @@ pub(crate) fn route(active: &SteerEvent, ev: &SteerEvent) -> Option<Change> {
             return Some(Change::Interrupt(ev.clone()));
         }
     }
-    if active.session.is_some() && active.session == ev.session && unfinished_request(&active.text) {
+    if active.session.is_some() && active.session == ev.session && unfinished_request(&active.text)
+    {
         return None;
     }
     // Refinements and the next clause of a spoken command stay with the active goal.
@@ -396,41 +428,102 @@ mod tests {
     #[test]
     fn changes_revise_the_plan_but_added_clauses_do_not() {
         let first = voice(1, "draw a house");
-        for text in ["Make it red.", "Okay use blue", "I meant the left one", "But don't send it", "and don't save it"] {
+        for text in [
+            "Make it red.",
+            "Okay use blue",
+            "I meant the left one",
+            "But don't send it",
+            "and don't save it",
+        ] {
             assert!(revises_plan(&first, &voice(2, text)), "{text}");
-            assert!(route(&first, &voice(2, text)).is_none(), "already handled: {text}");
+            assert!(
+                route(&first, &voice(2, text)).is_none(),
+                "already handled: {text}"
+            );
         }
-        for text in ["and use blue", "Then add a chimney", "also make it red", "with a door", "Okay.", "yes", "continue"] {
+        for text in [
+            "and use blue",
+            "Then add a chimney",
+            "also make it red",
+            "with a door",
+            "Okay.",
+            "yes",
+            "continue",
+        ] {
             assert!(!revises_plan(&first, &voice(2, text)), "{text}");
         }
         // The plan may start on the first words of a sentence. Its ending is not a change.
-        let part = SteerEvent::voice_partial("use the pencil", "use the pencil", 3).in_session(8).in_utterance(1);
-        assert!(!revises_plan(&part, &voice(1, "use the pencil and draw a house")));
-        assert!(!revises_plan(&first, &SteerEvent::voice_partial("make it", "make it", 2).in_session(8).in_utterance(2)));
-        assert!(revises_plan(&first, &SteerEvent::text_final("make it red", 3)));
+        let part = SteerEvent::voice_partial("use the pencil", "use the pencil", 3)
+            .in_session(8)
+            .in_utterance(1);
+        assert!(!revises_plan(
+            &part,
+            &voice(1, "use the pencil and draw a house")
+        ));
+        assert!(!revises_plan(
+            &first,
+            &SteerEvent::voice_partial("make it", "make it", 2)
+                .in_session(8)
+                .in_utterance(2)
+        ));
+        assert!(revises_plan(
+            &first,
+            &SteerEvent::text_final("make it red", 3)
+        ));
     }
 
     #[test]
     fn russian_follow_ups_reach_the_right_task() {
         let first = voice(1, "Нарисуй дом");
-        for text in ["И добавь трубу", "Сделай его красным", "Да", "Продолжай", "Нарисуй дом."] {
+        for text in [
+            "И добавь трубу",
+            "Сделай его красным",
+            "Да",
+            "Продолжай",
+            "Нарисуй дом.",
+        ] {
             assert!(route(&first, &voice(2, text)).is_none(), "{text}");
         }
-        for text in ["Открой калькулятор", "Также открой Blender", "Не надо закрывать окно"] {
-            assert!(matches!(route(&first, &voice(2, text)), Some(Change::Interrupt(_))), "{text}");
+        for text in [
+            "Открой калькулятор",
+            "Также открой Blender",
+            "Не надо закрывать окно",
+        ] {
+            assert!(
+                matches!(route(&first, &voice(2, text)), Some(Change::Interrupt(_))),
+                "{text}"
+            );
         }
-        assert!(matches!(route(&first, &voice(2, "Забудь об этом")), Some(Change::Discard)));
-        assert!(matches!(route(&first, &voice(2, "Отмени предыдущую задачу")), Some(Change::DropPrevious)));
-        assert!(matches!(route(&first, &voice(2, "Останови всё")), Some(Change::Stop)));
-        let Some(Change::Replace(ev)) = route(&first, &voice(2, "Забудь это, открой Paint")) else { panic!() };
+        assert!(matches!(
+            route(&first, &voice(2, "Забудь об этом")),
+            Some(Change::Discard)
+        ));
+        assert!(matches!(
+            route(&first, &voice(2, "Отмени предыдущую задачу")),
+            Some(Change::DropPrevious)
+        ));
+        assert!(matches!(
+            route(&first, &voice(2, "Останови всё")),
+            Some(Change::Stop)
+        ));
+        let Some(Change::Replace(ev)) = route(&first, &voice(2, "Забудь это, открой Paint"))
+        else {
+            panic!()
+        };
         assert_eq!(ev.text, "открой Paint");
         assert!(route(&voice(1, "Нарисуй"), &voice(2, "дом у озера")).is_none());
     }
 
     #[test]
     fn voice_pause_before_the_subject_does_not_push_a_task() {
-        assert!(route(&voice(1,"Can you draw a"), &voice(2,"car like a")).is_none());
-        assert!(route(&voice(2,"Can you draw a car like a"), &voice(3,"Lamborghini")).is_none());
+        assert!(route(&voice(1, "Can you draw a"), &voice(2, "car like a")).is_none());
+        assert!(
+            route(
+                &voice(2, "Can you draw a car like a"),
+                &voice(3, "Lamborghini")
+            )
+            .is_none()
+        );
         assert!(!unfinished_request("Draw a Lamborghini"));
     }
 

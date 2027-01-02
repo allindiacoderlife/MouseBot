@@ -12,10 +12,7 @@ const MAX_RTT_HISTORY: usize = 8;
 
 /// Standard HTTPS hostnames used only when raw DNS-over-HTTPS IPs (`1.1.1.1:443`, `8.8.8.8:443`)
 /// are blocked by an ISP, firewall, VPN, or IPv6-only/NAT64 network.
-const DEFAULT_FALLBACK_HOSTS: &[&str] = &[
-    "connectivitycheck.gstatic.com:443",
-    "github.com:443",
-];
+const DEFAULT_FALLBACK_HOSTS: &[&str] = &["connectivitycheck.gstatic.com:443", "github.com:443"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -69,7 +66,9 @@ impl NetworkSnapshot {
     pub fn notch_badge(&self) -> Option<String> {
         match &self.status {
             NetworkStatus::Offline { .. } => Some("No internet".into()),
-            NetworkStatus::Degraded { rtt_ms, loss_pct, .. } => {
+            NetworkStatus::Degraded {
+                rtt_ms, loss_pct, ..
+            } => {
                 if *loss_pct > 0 {
                     Some(format!("Unstable internet · {}ms", rtt_ms))
                 } else {
@@ -573,7 +572,9 @@ mod tests {
             ..Default::default()
         };
         let offline = NetworkSnapshot {
-            status: NetworkStatus::Offline { detail: "down".into() },
+            status: NetworkStatus::Offline {
+                detail: "down".into(),
+            },
             ..Default::default()
         };
         let degraded = NetworkSnapshot {
@@ -596,22 +597,38 @@ mod tests {
         assert!(msg.contains("Resets in 20m"));
 
         // Timeout with healthy internet blames provider, NOT internet
-        let (kind, msg) = diagnose_provider_error("request timed out", "Gemini Helium", "Antigravity", &healthy);
+        let (kind, msg) = diagnose_provider_error(
+            "request timed out",
+            "Gemini Helium",
+            "Antigravity",
+            &healthy,
+        );
         assert_eq!(kind, FailureDiagnosis::ProviderTimeout);
         assert!(msg.contains("internet is healthy at 28ms"));
 
         // Timeout with weak internet warns about weak internet
-        let (kind, msg) = diagnose_provider_error("request timed out", "Gemini Helium", "Antigravity", &degraded);
+        let (kind, msg) = diagnose_provider_error(
+            "request timed out",
+            "Gemini Helium",
+            "Antigravity",
+            &degraded,
+        );
         assert_eq!(kind, FailureDiagnosis::WeakInternet);
         assert!(msg.contains("520ms"));
 
         // Transport failure when offline clearly reports No internet
-        let (kind, msg) = diagnose_provider_error("connection refused", "Gemini Helium", "Antigravity", &offline);
+        let (kind, msg) = diagnose_provider_error(
+            "connection refused",
+            "Gemini Helium",
+            "Antigravity",
+            &offline,
+        );
         assert_eq!(kind, FailureDiagnosis::Offline);
         assert!(msg.contains("No internet"));
 
         // Auth failure directs user to Settings
-        let (kind, msg) = diagnose_provider_error("HTTP 401 unauthorized", "Codex", "Codex", &healthy);
+        let (kind, msg) =
+            diagnose_provider_error("HTTP 401 unauthorized", "Codex", "Codex", &healthy);
         assert_eq!(kind, FailureDiagnosis::AuthRequired);
         assert!(msg.contains("Settings"));
 
@@ -666,7 +683,11 @@ mod tests {
         let mon = NetworkMonitor::with_endpoints(vec![addr]);
         let snap = mon.probe(true).await;
         let _ = accept.await;
-        assert!(snap.is_healthy(), "expected healthy loopback probe, got {:?}", snap.status);
+        assert!(
+            snap.is_healthy(),
+            "expected healthy loopback probe, got {:?}",
+            snap.status
+        );
     }
 
     #[tokio::test]
@@ -707,7 +728,11 @@ mod tests {
             vec![closed_addr.to_string()],
         );
         let snap = mon.probe(true).await;
-        assert!(snap.is_offline(), "expected offline when all probes fail, got {:?}", snap.status);
+        assert!(
+            snap.is_offline(),
+            "expected offline when all probes fail, got {:?}",
+            snap.status
+        );
     }
 
     #[tokio::test]

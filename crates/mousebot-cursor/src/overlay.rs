@@ -1,8 +1,8 @@
-use crate::panel::{escape_down, monitor_at, pump_messages, Panel};
+use crate::panel::{Panel, escape_down, monitor_at, pump_messages};
+use crate::typography::{draw_text as draw_text_premul, inter, measure_text};
 use anyhow::Result;
-use mousebot_core::SteeringHub;
 use fontdue::Font;
-use crate::typography::{inter, measure_text, draw_text as draw_text_premul};
+use mousebot_core::SteeringHub;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
@@ -57,12 +57,25 @@ impl CursorAnimator {
     }
 
     /// Presentation runs independently. Never put animation on the input path.
-    pub fn glide_to(&self, x: i32, y: i32, duration_ms: u64, label: impl Into<String>, ripple: bool) -> bool {
+    pub fn glide_to(
+        &self,
+        x: i32,
+        y: i32,
+        duration_ms: u64,
+        label: impl Into<String>,
+        ripple: bool,
+    ) -> bool {
         if self.hub.is_cancelled() || is_escape_pressed() {
             self.hub.request_cancel();
             return false;
         }
-        let _ = self.tx.send(CursorCmd::GlideTo { x, y, duration_ms, label: label.into(), ripple });
+        let _ = self.tx.send(CursorCmd::GlideTo {
+            x,
+            y,
+            duration_ms,
+            label: label.into(),
+            ripple,
+        });
         true
     }
 
@@ -100,12 +113,21 @@ impl Motion {
         let t = (ms / self.duration).min(1.);
         let u = 1. - (1. - t).powi(3);
         let (dx, dy) = (self.to.0 - self.from.0, self.to.1 - self.from.1);
-        let arc = if self.tracking { 0. } else {
+        let arc = if self.tracking {
+            0.
+        } else {
             4. * u * (1. - u) * 0.085f32.min(48. / dx.hypot(dy).max(1.))
         };
-        let pos = (self.from.0 + dx * u - dy * arc, self.from.1 + dy * u + dx * arc);
+        let pos = (
+            self.from.0 + dx * u - dy * arc,
+            self.from.1 + dy * u + dx * arc,
+        );
         let arrival = ms - self.duration;
-        let pulse = if self.ripple { (arrival / 320.).clamp(0., 1.) } else { 0. };
+        let pulse = if self.ripple {
+            (arrival / 320.).clamp(0., 1.)
+        } else {
+            0.
+        };
         let alpha = ((820. - arrival) / 190.).clamp(0., 1.);
         (pos, pulse, alpha)
     }
@@ -126,22 +148,41 @@ fn run_overlay_loop(
         pump_messages();
         let timeout = if motion.is_some() {
             next_frame.saturating_duration_since(Instant::now())
-        } else { Duration::from_millis(100) };
+        } else {
+            Duration::from_millis(100)
+        };
         match rx.recv_timeout(timeout) {
             Err(mpsc::RecvTimeoutError::Disconnected) | Ok(CursorCmd::Shutdown) => break,
             Ok(first) => {
                 for cmd in std::iter::once(first).chain(rx.try_iter().take(256)) {
                     match cmd {
                         CursorCmd::Shutdown => break 'worker,
-                        CursorCmd::Hide => { motion = None; pending = None; }
-                        CursorCmd::GlideTo { x, y, duration_ms, label, ripple } => {
+                        CursorCmd::Hide => {
+                            motion = None;
+                            pending = None;
+                        }
+                        CursorCmd::GlideTo {
+                            x,
+                            y,
+                            duration_ms,
+                            label,
+                            ripple,
+                        } => {
                             let now = Instant::now();
                             let to = (x as f32, y as f32);
-                            let from = motion.as_ref().map(|m| m.sample(now).0)
+                            let from = motion
+                                .as_ref()
+                                .map(|m| m.sample(now).0)
                                 .unwrap_or((to.0 - 76., to.1 + 40.));
-                            motion = Some(Motion { start: now, from, to,
+                            motion = Some(Motion {
+                                start: now,
+                                from,
+                                to,
                                 duration: duration_ms.clamp(85, 340) as f32,
-                                label, ripple, tracking: false });
+                                label,
+                                ripple,
+                                tracking: false,
+                            });
                             pending = None;
                         }
                         CursorCmd::Follow(x, y) => pending = Some((x as f32, y as f32)),
@@ -150,11 +191,18 @@ fn run_overlay_loop(
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        if visible && is_escape_pressed() { hub.request_cancel(); }
+        if visible && is_escape_pressed() {
+            hub.request_cancel();
+        }
         let now = Instant::now();
-        if hub.is_cancelled() { motion = None; pending = None; }
+        if hub.is_cancelled() {
+            motion = None;
+            pending = None;
+        }
         if let Some(m) = &mut motion {
-            if now < next_frame { continue; }
+            if now < next_frame {
+                continue;
+            }
             let (pos, pulse, alpha) = m.sample(now);
             if let Some(target) = pending.take() {
                 m.from = pos;
@@ -165,14 +213,23 @@ fn run_overlay_loop(
                 m.tracking = true;
             }
             if alpha > 0. {
-                render_cursor_frame(&panel, pos.0.round() as i32, pos.1.round() as i32,
-                    &m.label, pulse, alpha, font);
+                render_cursor_frame(
+                    &panel,
+                    pos.0.round() as i32,
+                    pos.1.round() as i32,
+                    &m.label,
+                    pulse,
+                    alpha,
+                    font,
+                );
                 if !visible {
                     panel.set_visible(true);
                     visible = true;
                 }
                 next_frame = now + Duration::from_millis(14);
-            } else { motion = None; }
+            } else {
+                motion = None;
+            }
         }
         if visible && motion.is_none() {
             panel.set_visible(false);
@@ -185,8 +242,15 @@ fn run_overlay_loop(
 #[test]
 fn glide_reaches_target_before_pulse_and_fades_even_without_hide() {
     let start = Instant::now();
-    let m = Motion { start, from: (10., 20.), to: (-600., 90.), duration: 180.,
-        label: "Test".into(), ripple: true, tracking: false };
+    let m = Motion {
+        start,
+        from: (10., 20.),
+        to: (-600., 90.),
+        duration: 180.,
+        label: "Test".into(),
+        ripple: true,
+        tracking: false,
+    };
     assert_eq!(m.sample(start).0, m.from);
     assert_eq!(m.sample(start + Duration::from_millis(180)).0, m.to);
     assert!(m.sample(start + Duration::from_millis(250)).1 > 0.);
@@ -209,8 +273,16 @@ fn render_cursor_frame(
     let screen = monitor_at(tip_x, tip_y);
     let left = screen.is_some_and(|(_, _, right, _)| tip_x > right - 278);
     let above = screen.is_some_and(|(_, _, _, bottom)| tip_y > bottom - 58);
-    let tx = if left { CANVAS_W - CURSOR_TIP_X } else { CURSOR_TIP_X } as f32;
-    let ty = if above { CANVAS_H - CURSOR_TIP_Y } else { CURSOR_TIP_Y } as f32;
+    let tx = if left {
+        CANVAS_W - CURSOR_TIP_X
+    } else {
+        CURSOR_TIP_X
+    } as f32;
+    let ty = if above {
+        CANVAS_H - CURSOR_TIP_Y
+    } else {
+        CURSOR_TIP_Y
+    } as f32;
 
     // 1. Expanding click ripple ring
     if ripple_t > 0.01 {
@@ -242,14 +314,35 @@ fn render_cursor_frame(
     if let Some(arrow) = pb.finish() {
         let mut paint = Paint::default();
         paint.set_color(Color::from_rgba8(12, 12, 14, 235));
-        pixmap.stroke_path(&arrow, &paint, &Stroke { width: 3., ..Stroke::default() }, Transform::identity(), None);
+        pixmap.stroke_path(
+            &arrow,
+            &paint,
+            &Stroke {
+                width: 3.,
+                ..Stroke::default()
+            },
+            Transform::identity(),
+            None,
+        );
         paint.shader = tiny_skia::LinearGradient::new(
-            tiny_skia::Point::from_xy(tx, ty), tiny_skia::Point::from_xy(tx + 4., ty + 27.),
-            vec![tiny_skia::GradientStop::new(0., Color::WHITE),
-                 tiny_skia::GradientStop::new(0.49, Color::from_rgba8(249, 249, 250, 255)),
-                 tiny_skia::GradientStop::new(1., Color::from_rgba8(194, 196, 202, 255))],
-            tiny_skia::SpreadMode::Pad, Transform::identity()).unwrap();
-        pixmap.fill_path(&arrow, &paint, FillRule::Winding, Transform::identity(), None);
+            tiny_skia::Point::from_xy(tx, ty),
+            tiny_skia::Point::from_xy(tx + 4., ty + 27.),
+            vec![
+                tiny_skia::GradientStop::new(0., Color::WHITE),
+                tiny_skia::GradientStop::new(0.49, Color::from_rgba8(249, 249, 250, 255)),
+                tiny_skia::GradientStop::new(1., Color::from_rgba8(194, 196, 202, 255)),
+            ],
+            tiny_skia::SpreadMode::Pad,
+            Transform::identity(),
+        )
+        .unwrap();
+        pixmap.fill_path(
+            &arrow,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     }
 
     if !label.trim().is_empty() {
@@ -265,7 +358,13 @@ fn render_cursor_frame(
             let mut bg = Paint::default();
             bg.set_color(Color::from_rgba8(22, 22, 24, 255));
             bg.anti_alias = true;
-            pixmap.fill_path(&pill_path, &bg, FillRule::Winding, Transform::identity(), None);
+            pixmap.fill_path(
+                &pill_path,
+                &bg,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
 
             let mut rim = Paint::default();
             rim.set_color(Color::from_rgba8(255, 255, 255, 58));

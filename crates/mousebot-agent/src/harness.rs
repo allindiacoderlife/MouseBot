@@ -9,14 +9,13 @@ use crate::task_record::{SendAuthVerdict, TaskRecord};
 use crate::verify::VerificationTracker;
 use anyhow::Result;
 use mousebot_core::{
-    diagnose_provider_error, diagnose_slow_turn, AppConfig, FailureDiagnosis, RunTrace,
-    SteerEvent, SteerSource, SteeringHub, TraceEvent, TraceEventKind, TraceStore,
-    VerificationState,
+    AppConfig, FailureDiagnosis, RunTrace, SteerEvent, SteerSource, SteeringHub, TraceEvent,
+    TraceEventKind, TraceStore, VerificationState, diagnose_provider_error, diagnose_slow_turn,
 };
-use mousebot_cursor::{emergency_release_all_inputs, DiveLensStore};
+use mousebot_cursor::{DiveLensStore, emergency_release_all_inputs};
 use mousebot_providers::{
-    extract_decision, AgentDecision, ChatImage, PlannedStep, ProviderEngine, StreamParseEvent,
-    StreamingActionParser, TurnDelta, TurnRequest,
+    AgentDecision, ChatImage, PlannedStep, ProviderEngine, StreamParseEvent, StreamingActionParser,
+    TurnDelta, TurnRequest, extract_decision,
 };
 use mousebot_uia::UiSnapshot;
 use parking_lot::RwLock;
@@ -80,10 +79,13 @@ impl LiveStatus {
         };
         let label = crate::executor::action_caption(tool, args);
         let now = Instant::now();
-        let start = self.action_flash.as_ref()
+        let start = self
+            .action_flash
+            .as_ref()
             .filter(|(_, last, _)| last.elapsed().as_millis() < 1400)
             .map_or(now, |(start, _, _)| *start);
-        self.action_flash = (self.activity == Activity::Acting).then(|| (start, now, label.clone()));
+        self.action_flash =
+            (self.activity == Activity::Acting).then(|| (start, now, label.clone()));
         self.tool_text = format!("{label}…");
     }
 }
@@ -256,9 +258,10 @@ impl AgentHarness {
             st.status_text = label.clone();
             st.thinking_text = label.clone();
         }
-        self.traces.push_event(run_id, TraceEvent::new(
-            step, TraceEventKind::StatusUpdate, "Offline retry", &label,
-        ));
+        self.traces.push_event(
+            run_id,
+            TraceEvent::new(step, TraceEventKind::StatusUpdate, "Offline retry", &label),
+        );
         tokio::select! {
             _ = self.hub.cancelled() => {}
             _ = tokio::time::sleep(Duration::from_secs(1 << (attempt - 1))) => {}
@@ -278,12 +281,17 @@ impl AgentHarness {
         let mut events = self.hub.subscribe();
         let text = initial_goal.into();
         let initial = SteerEvent::text_final(&text, text.split_whitespace().count());
-        self.run_with_events(initial, cfg, pinned_hwnd, None, &mut events).await
+        self.run_with_events(initial, cfg, pinned_hwnd, None, &mut events)
+            .await
     }
 
     pub async fn run_with_events(
-        &self, mut input: SteerEvent, cfg: AppConfig, pinned_hwnd: Option<isize>,
-        resume: Option<&AgentRunOutcome>, steer_rx: &mut tokio::sync::broadcast::Receiver<SteerEvent>,
+        &self,
+        mut input: SteerEvent,
+        cfg: AppConfig,
+        pinned_hwnd: Option<isize>,
+        resume: Option<&AgentRunOutcome>,
+        steer_rx: &mut tokio::sync::broadcast::Receiver<SteerEvent>,
     ) -> Result<AgentRunOutcome> {
         let started = Instant::now();
         input.text = input.text.trim().to_string();
@@ -323,15 +331,30 @@ impl AgentHarness {
             flag.store(cfg.dom_event_steering, std::sync::atomic::Ordering::SeqCst);
         }
 
-        let (run_id, offset) = resume.and_then(|prior| {
-            let id = &prior.run_id;
-            self.traces.resume(id, &input.text).map(|step| {
-                self.traces.update_model_info(id, cfg.provider.id(), &cfg.model, cfg.reasoning_effort.as_str());
-                (id.to_string(), step)
+        let (run_id, offset) = resume
+            .and_then(|prior| {
+                let id = &prior.run_id;
+                self.traces.resume(id, &input.text).map(|step| {
+                    self.traces.update_model_info(
+                        id,
+                        cfg.provider.id(),
+                        &cfg.model,
+                        cfg.reasoning_effort.as_str(),
+                    );
+                    (id.to_string(), step)
+                })
             })
-        }).unwrap_or_else(|| (self.traces.start_run(RunTrace::new(
-            &input.text, cfg.provider.id(), &cfg.model, cfg.reasoning_effort.as_str(),
-        )), 0));
+            .unwrap_or_else(|| {
+                (
+                    self.traces.start_run(RunTrace::new(
+                        &input.text,
+                        cfg.provider.id(),
+                        &cfg.model,
+                        cfg.reasoning_effort.as_str(),
+                    )),
+                    0,
+                )
+            });
 
         {
             let mut st = self.live_status.write();
@@ -344,13 +367,22 @@ impl AgentHarness {
             st.last_run_id = Some(run_id.clone());
         }
 
-        let continuation = resume.filter(|prev| prev.run_id == run_id && input.extends(&prev.latest_input));
+        let continuation =
+            resume.filter(|prev| prev.run_id == run_id && input.extends(&prev.latest_input));
         let event = if continuation.is_some() {
-            TraceEvent::new(offset, TraceEventKind::WordSteer,
-                format!("Live continuation ({} words)", input.word_count), format!("Full: \"{}\"", input.text))
+            TraceEvent::new(
+                offset,
+                TraceEventKind::WordSteer,
+                format!("Live continuation ({} words)", input.word_count),
+                format!("Full: \"{}\"", input.text),
+            )
         } else {
-            TraceEvent::new(offset, TraceEventKind::RunStarted,
-                format!("Started ({} · {})", cfg.provider.short_name(), cfg.model), format!("Goal: {}", input.text))
+            TraceEvent::new(
+                offset,
+                TraceEventKind::RunStarted,
+                format!("Started ({} · {})", cfg.provider.short_name(), cfg.model),
+                format!("Goal: {}", input.text),
+            )
         };
         self.traces.push_event(&run_id, event);
 
@@ -505,7 +537,8 @@ impl AgentHarness {
         // background sidecar pre-compactor + standby session pre-warm so Turn 10 swaps with 0ms stall!
         const MAX_ACP_TURNS_BEFORE_ROLLOVER: usize = 10;
         const PRECOMPACT_TRIGGER_TURN: usize = 7;
-        let switched_model = resume.filter(|p| p.run_id == run_id && p.model_signature != model_signature);
+        let switched_model =
+            resume.filter(|p| p.run_id == run_id && p.model_signature != model_signature);
         let same_acp_context = resume.is_some_and(|p| {
             p.used_provider
                 && p.run_id == run_id
@@ -519,9 +552,8 @@ impl AgentHarness {
         } else {
             0
         };
-        let mut prior_history: Vec<SessionTurn> = resume
-            .map(|p| p.history.clone())
-            .unwrap_or_default();
+        let mut prior_history: Vec<SessionTurn> =
+            resume.map(|p| p.history.clone()).unwrap_or_default();
         let mut total_history_turns: usize = resume
             .map(|p| p.total_history_turns.max(p.history.len()))
             .unwrap_or(0);
@@ -530,9 +562,8 @@ impl AgentHarness {
             .and_then(|p| p.compacted.clone());
         let precompact_slot: Arc<RwLock<Option<CompactedMemory>>> = Arc::new(RwLock::new(None));
         let mut precompact_launched = false;
-        let mut recent_actions: Vec<String> = resume
-            .map(|p| p.recent_actions.clone())
-            .unwrap_or_default();
+        let mut recent_actions: Vec<String> =
+            resume.map(|p| p.recent_actions.clone()).unwrap_or_default();
         let mut total_actions_count: usize = recent_actions.len();
 
         // T3-style Provider Context Handoff when user switches provider/model mid-session!
@@ -545,7 +576,12 @@ impl AgentHarness {
             if !prev.history.is_empty() {
                 packet.push_str("Prior completed turns handed off:\n");
                 for (i, h) in prev.history.iter().rev().take(6).rev().enumerate() {
-                    packet.push_str(&format!("{}. User: \"{}\" -> {}\n", i + 1, h.goal, h.summary));
+                    packet.push_str(&format!(
+                        "{}. User: \"{}\" -> {}\n",
+                        i + 1,
+                        h.goal,
+                        h.summary
+                    ));
                 }
             }
             if !prev.recent_actions.is_empty() {
@@ -579,8 +615,10 @@ impl AgentHarness {
         // Keep a separate checkpoint for each unfinished task. Never queue stale model
         // steps or screen coordinates: resumption always starts from a fresh observation.
         let cancel_epoch = self.hub.cancel_epoch();
-        let mut pending = resume.filter(|p| p.run_id == run_id && p.cancel_epoch == cancel_epoch)
-            .map(|p| p.pending_tasks.clone()).unwrap_or_default();
+        let mut pending = resume
+            .filter(|p| p.run_id == run_id && p.cancel_epoch == cancel_epoch)
+            .map(|p| p.pending_tasks.clone())
+            .unwrap_or_default();
         let mut transition: Option<Change> = None;
         let mut round = 0usize;
         let mut offline_attempts = 0u8;
@@ -599,7 +637,15 @@ impl AgentHarness {
         'planning: loop {
             if cfg.model.trim().is_empty() {
                 final_summary = "No model selected. Choose a model in Settings.".into();
-                self.traces.push_event(&run_id, TraceEvent::new(offset,TraceEventKind::Error,"Model required",&final_summary));
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(
+                        offset,
+                        TraceEventKind::Error,
+                        "Model required",
+                        &final_summary,
+                    ),
+                );
                 break;
             }
             if self.hub.is_cancelled() {
@@ -607,7 +653,8 @@ impl AgentHarness {
                 let _ = emergency_release_all_inputs();
                 exec_gate.on_cancel();
                 let ack_ms = cancel_t0.elapsed().as_millis() as u64;
-                self.traces.update_metrics(&run_id, |m| m.cancel_ack_ms = Some(ack_ms));
+                self.traces
+                    .update_metrics(&run_id, |m| m.cancel_ack_ms = Some(ack_ms));
                 final_success = false;
                 final_summary = "Cancelled by user.".into();
                 break;
@@ -615,8 +662,12 @@ impl AgentHarness {
             if let Some(change) = transition.take() {
                 bot_game = None;
                 let step = offset + steps_taken;
-                let log = |title: &str, detail: &str| self.traces.push_event(&run_id,
-                    TraceEvent::new(step, TraceEventKind::StatusUpdate, title, detail));
+                let log = |title: &str, detail: &str| {
+                    self.traces.push_event(
+                        &run_id,
+                        TraceEvent::new(step, TraceEventKind::StatusUpdate, title, detail),
+                    )
+                };
                 if let Some(ref flag) = self.dom_watch_flag {
                     flag.store(cfg.dom_event_steering, std::sync::atomic::Ordering::SeqCst);
                 }
@@ -628,23 +679,34 @@ impl AgentHarness {
                         exec_gate.on_cancel();
                         self.hub.request_cancel();
                         let ack_ms = cancel_t0.elapsed().as_millis() as u64;
-                        self.traces.update_metrics(&run_id, |m| m.cancel_ack_ms = Some(ack_ms));
+                        self.traces
+                            .update_metrics(&run_id, |m| m.cancel_ack_ms = Some(ack_ms));
                         final_summary = "Cancelled by user.".into();
                         break;
                     }
                     Change::DropPrevious | Change::DropOriginal => {
                         if !pending.is_empty() {
-                            let index = if matches!(change, Change::DropOriginal) { 0 } else { pending.len() - 1 };
+                            let index = if matches!(change, Change::DropOriginal) {
+                                0
+                            } else {
+                                pending.len() - 1
+                            };
                             log("Discarded paused task", &pending.remove(index).input.text);
                         }
-                        recovery_note = "Continue the current task only. Check progress before acting.".into();
+                        recovery_note =
+                            "Continue the current task only. Check progress before acting.".into();
                         continue;
                     }
                     Change::Discard | Change::Finished => {
                         if final_success {
-                            prior_history.push(SessionTurn { goal: input.text.clone(), summary: final_summary.clone() });
+                            prior_history.push(SessionTurn {
+                                goal: input.text.clone(),
+                                summary: final_summary.clone(),
+                            });
                             total_history_turns += 1;
-                            self.executor.memory.append_session_turn(&input.text, &final_summary);
+                            self.executor
+                                .memory
+                                .append_session_turn(&input.text, &final_summary);
                             log("Interruption completed", &final_summary);
                             self.live_status.write().publish_reply(&final_summary);
                         } else {
@@ -664,7 +726,9 @@ impl AgentHarness {
                             actions: std::mem::take(&mut recent_actions),
                             last_result: std::mem::take(&mut last_action_report),
                             window: last_snap.as_ref().map(|s| s.window.clone()),
-                            verify: needs_visual_verify, passes: verify_passes, round,
+                            verify: needs_visual_verify,
+                            passes: verify_passes,
+                            round,
                         });
                         // Keep at most 2 paused tasks so stale 4-minute-old goals never resurface
                         if pending.len() > 2 {
@@ -703,19 +767,31 @@ impl AgentHarness {
                     if let Some(win) = old.window {
                         // Never auto-refocus MouseBot's own companion window when resuming a task!
                         if !mousebot_uia::is_self_window(&win) {
-                            window_note = format!("Previously active window: {} ({}).", win.title, win.process_name);
+                            window_note = format!(
+                                "Previously active window: {} ({}).",
+                                win.title, win.process_name
+                            );
                             // Check identity before restoring focus. A handle may have been recycled.
-                            if pinned_hwnd.is_none() && win.hwnd != 0 && !win.process_name.is_empty()
-                                && self.executor.uia.list_windows().await.is_ok_and(|wins|
-                                    wins.iter().any(|w| w.hwnd == win.hwnd && w.process_name == win.process_name
-                                        && w.title == win.title)) && !self.hub.is_cancelled() {
+                            if pinned_hwnd.is_none()
+                                && win.hwnd != 0
+                                && !win.process_name.is_empty()
+                                && self.executor.uia.list_windows().await.is_ok_and(|wins| {
+                                    wins.iter().any(|w| {
+                                        w.hwnd == win.hwnd
+                                            && w.process_name == win.process_name
+                                            && w.title == win.title
+                                    })
+                                })
+                                && !self.hub.is_cancelled()
+                            {
                                 let _ = self.executor.focus_hwnd(win.hwnd);
                             }
                         }
                     }
                     recovery_note = format!(
                         "[RESUMED TASK] {window_note} Check the current window and restore the right app/tab before acting. Continue unfinished work only. Never repeat completed actions or use old element IDs. Recent progress:\n{}",
-                        recent_actions.join("\n"));
+                        recent_actions.join("\n")
+                    );
                     if last_action_report.is_empty() && !recent_actions.is_empty() {
                         last_action_report = recent_actions.join("\n");
                     }
@@ -745,14 +821,21 @@ impl AgentHarness {
                         _ = self.hub.cancelled() => None,
                         snap = self.executor.uia.snapshot_window(hwnd, 90) => snap.ok(),
                     },
-                    None if last_action_report.is_empty() && crate::local::early_launch(&input, Some(&self.executor.apps)).is_some() => None,
+                    None if last_action_report.is_empty()
+                        && crate::local::early_launch(&input, Some(&self.executor.apps))
+                            .is_some() =>
+                    {
+                        None
+                    }
                     None => tokio::select! {
                         biased;
                         _ = self.hub.cancelled() => None,
                         snap = self.executor.uia.snapshot_foreground(90) => snap.ok(),
                     },
                 };
-                if self.hub.is_cancelled() { continue; }
+                if self.hub.is_cancelled() {
+                    continue;
+                }
             }
             round += 1;
             let continuous_mode = is_continuous_until_stop_goal(&input.text);
@@ -765,7 +848,12 @@ impl AgentHarness {
                 final_summary = "Cancelled by user.".into();
                 self.traces.push_event(
                     &run_id,
-                    TraceEvent::new(step, TraceEventKind::RunCancelled, "Run Cancelled", &final_summary),
+                    TraceEvent::new(
+                        step,
+                        TraceEventKind::RunCancelled,
+                        "Run Cancelled",
+                        &final_summary,
+                    ),
                 );
                 break;
             }
@@ -863,7 +951,9 @@ impl AgentHarness {
             let pending_launch = if round == 1 && pinned_hwnd.is_none() {
                 crate::local::early_launch(&input, Some(&self.executor.apps))
                     .map(|action| (input.clone(), action))
-            } else { None };
+            } else {
+                None
+            };
             // Drain any queued 3-word user steers & coalesce DOM-change steers (keep latest 2!)
             let mut steer_notes = Vec::new();
             let mut dom_steers = Vec::new();
@@ -875,13 +965,23 @@ impl AgentHarness {
                         transition = Some(change);
                         continue 'planning;
                     }
-                    self.apply_steer_event(&run_id, step, &ev, &mut input, &mut committed_prefix, &mut steer_notes);
+                    self.apply_steer_event(
+                        &run_id,
+                        step,
+                        &ev,
+                        &mut input,
+                        &mut committed_prefix,
+                        &mut steer_notes,
+                    );
                 }
             }
             // Wait locally for a missing object instead of sending an incomplete drawing
             // prompt and burning model turns inspecting an unchanged window.
-            while matches!(input.source, SteerSource::VoiceFinal | SteerSource::VoicePartial)
-                && agenda::unfinished_request(&input.text) {
+            while matches!(
+                input.source,
+                SteerSource::VoiceFinal | SteerSource::VoicePartial
+            ) && agenda::unfinished_request(&input.text)
+            {
                 self.live_status.write().activity = Activity::Watching;
                 tokio::select! {
                     biased;
@@ -898,7 +998,14 @@ impl AgentHarness {
             }
             let dom_len = dom_steers.len();
             for ev in dom_steers.into_iter().skip(dom_len.saturating_sub(2)) {
-                self.apply_steer_event(&run_id, step, &ev, &mut input, &mut committed_prefix, &mut steer_notes);
+                self.apply_steer_event(
+                    &run_id,
+                    step,
+                    &ev,
+                    &mut input,
+                    &mut committed_prefix,
+                    &mut steer_notes,
+                );
             }
 
             if last_action_report.is_empty() && pinned_hwnd.is_none() {
@@ -1005,7 +1112,8 @@ impl AgentHarness {
                 // GS1-inspired deterministic controller: handles status queries ("What's left?"),
                 // filler prep, missing-composer targeted UIA escalation, consequential auth checks,
                 // and fast local actions before touching the cloud planner!
-                let ctrl_decision = controller::decide(&input, last_snap.as_ref(), Some(&self.executor.apps));
+                let ctrl_decision =
+                    controller::decide(&input, last_snap.as_ref(), Some(&self.executor.apps));
                 match &ctrl_decision {
                     ControllerDecision::Stop => {
                         self.hub.request_cancel();
@@ -1018,7 +1126,12 @@ impl AgentHarness {
                         final_summary = task_record.status_report();
                         self.traces.push_event(
                             &run_id,
-                            TraceEvent::new(step, TraceEventKind::LocalDecision, "Status report", &final_summary),
+                            TraceEvent::new(
+                                step,
+                                TraceEventKind::LocalDecision,
+                                "Status report",
+                                &final_summary,
+                            ),
                         );
                         break;
                     }
@@ -1027,10 +1140,18 @@ impl AgentHarness {
                         self.hub.set_paused(true);
                         self.traces.push_event(
                             &run_id,
-                            TraceEvent::new(step, TraceEventKind::LocalDecision, "Holding pending actions", reason),
+                            TraceEvent::new(
+                                step,
+                                TraceEventKind::LocalDecision,
+                                "Holding pending actions",
+                                reason,
+                            ),
                         );
                         final_success = true;
-                        final_summary = format!("Paused and held pending actions. {}", task_record.status_report());
+                        final_summary = format!(
+                            "Paused and held pending actions. {}",
+                            task_record.status_report()
+                        );
                         break;
                     }
                     ControllerDecision::RequireAuthorization { verb, reason, .. } => {
@@ -1057,12 +1178,22 @@ impl AgentHarness {
                         }
                     }
                     ControllerDecision::GatherEvidence {
-                        need: EvidenceNeed::TargetedUia { roles, name_hint, reason },
+                        need:
+                            EvidenceNeed::TargetedUia {
+                                roles,
+                                name_hint,
+                                reason,
+                            },
                         ..
                     } => {
                         self.traces.push_event(
                             &run_id,
-                            TraceEvent::new(step, TraceEventKind::LocalDecision, "Targeted UIA escalation", reason),
+                            TraceEvent::new(
+                                step,
+                                TraceEventKind::LocalDecision,
+                                "Targeted UIA escalation",
+                                reason,
+                            ),
                         );
                         let hwnd = last_snap.as_ref().map_or(0, |s| s.window.hwnd);
                         if let Ok(extra_nodes) = self
@@ -1073,7 +1204,11 @@ impl AgentHarness {
                         {
                             if let Some(ref mut snap) = last_snap {
                                 for n in extra_nodes {
-                                    if !snap.nodes.iter().any(|e| e.rect == n.rect && e.role == n.role) {
+                                    if !snap
+                                        .nodes
+                                        .iter()
+                                        .any(|e| e.rect == n.rect && e.role == n.role)
+                                    {
                                         snap.nodes.push(n);
                                     }
                                 }
@@ -1108,22 +1243,22 @@ impl AgentHarness {
                         }
                     })
                     .or_else(|| crate::local::early_launch(&input, Some(&self.executor.apps)))
+                    .or_else(|| crate::local::point_out(&input.text, last_snap.as_ref()?))
                     .or_else(|| {
-                        crate::local::point_out(&input.text, last_snap.as_ref()?)
-                    })
-                    .or_else(|| {
-                        crate::local::playback(&input.text, last_snap.as_ref()?).map(|(tool, args)| {
-                            crate::local::LocalLaunch {
+                        crate::local::playback(&input.text, last_snap.as_ref()?).map(
+                            |(tool, args)| crate::local::LocalLaunch {
                                 tool,
                                 args,
                                 has_trailing_clause: false,
-                            }
-                        })
+                            },
+                        )
                     })
                     .or_else(|| {
                         input
                             .is_final
-                            .then(|| crate::local::click_visible_button(&input.text, last_snap.as_ref()?))
+                            .then(|| {
+                                crate::local::click_visible_button(&input.text, last_snap.as_ref()?)
+                            })
                             .flatten()
                     });
                 if !model_ready
@@ -1176,7 +1311,11 @@ impl AgentHarness {
                     };
                     match result {
                         Ok((ms, cached)) => {
-                            let check_ms = if cached { ms } else { check.elapsed().as_millis() as u64 };
+                            let check_ms = if cached {
+                                ms
+                            } else {
+                                check.elapsed().as_millis() as u64
+                            };
                             self.traces.update_metrics(&run_id, |m| {
                                 m.readiness_ms.get_or_insert(check_ms);
                             });
@@ -1223,7 +1362,8 @@ impl AgentHarness {
                             }
                             if !cached && (last_snap.is_some() || !steer_rx.is_empty()) {
                                 if last_snap.is_some() {
-                                    last_snap = self.executor.uia.snapshot_foreground(90).await.ok();
+                                    last_snap =
+                                        self.executor.uia.snapshot_foreground(90).await.ok();
                                     exec_gate.note_dom_refreshed();
                                 }
                                 round = round.saturating_sub(1);
@@ -1249,14 +1389,21 @@ impl AgentHarness {
                             }
                             // Only restart an untouched first turn. Re-enter planning to drain
                             // new speech and rebuild the request, never replay a committed tool.
-                            if cfg.network_health_monitoring && retry_initial_turn(
-                                &diag, offline_attempts, round, local_actions_count + streamed_actions_count,
-                            ) {
+                            if cfg.network_health_monitoring
+                                && retry_initial_turn(
+                                    &diag,
+                                    offline_attempts,
+                                    round,
+                                    local_actions_count + streamed_actions_count,
+                                )
+                            {
                                 offline_attempts += 1;
                                 providers.invalidate_readiness(&cfg.provider);
                                 model_ready = false;
                                 self.retry_offline(offline_attempts, &run_id, step).await;
-                                if pinned_hwnd.is_none() { last_snap = None; }
+                                if pinned_hwnd.is_none() {
+                                    last_snap = None;
+                                }
                                 round -= 1;
                                 continue 'planning;
                             }
@@ -1320,8 +1467,16 @@ impl AgentHarness {
                             st.tool_history.remove(0);
                         }
                     }
-                    self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolCall,
-                        format!("Local · {tool}"), "").with_tool(tool, args.clone()));
+                    self.traces.push_event(
+                        &run_id,
+                        TraceEvent::new(
+                            step,
+                            TraceEventKind::ToolCall,
+                            format!("Local · {tool}"),
+                            "",
+                        )
+                        .with_tool(tool, args.clone()),
+                    );
                     // For local `scroll`, attempt a strictly bounded (110ms) foreground UIA snapshot
                     // if we don't have one yet so `resolve_scroll_target_point` hits open popups/dropdowns
                     // (e.g. YouTube Accounts menu) without ever stalling instant scroll latency!
@@ -1394,21 +1549,43 @@ impl AgentHarness {
                             if !first_effect_recorded {
                                 first_effect_recorded = true;
                                 let eff_ms = started.elapsed().as_millis() as u64;
-                                self.traces.update_metrics(&run_id, |m| m.first_effect_ms = Some(eff_ms));
+                                self.traces
+                                    .update_metrics(&run_id, |m| m.first_effect_ms = Some(eff_ms));
                             }
-                            task_record.record_effect(step, tool, &action.summary, VerificationState::Executed);
+                            task_record.record_effect(
+                                step,
+                                tool,
+                                &action.summary,
+                                VerificationState::Executed,
+                            );
                             {
                                 let mut st = self.live_status.write();
-                                st.tool_text = format!("{} ({}ms)", action.summary, action.duration_ms);
+                                st.tool_text =
+                                    format!("{} ({}ms)", action.summary, action.duration_ms);
                                 if let Some(last) = st.tool_history.last_mut() {
-                                    *last = format!("{} ({}ms)", action.summary, action.duration_ms);
+                                    *last =
+                                        format!("{} ({}ms)", action.summary, action.duration_ms);
                                 }
                             }
-                            self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolResult,
-                                &action.summary, &action.output).with_duration(action.duration_ms));
-                            recent_actions.push(format!("{}: {}", action.summary, action.output.chars().take(120).collect::<String>()));
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::ToolResult,
+                                    &action.summary,
+                                    &action.output,
+                                )
+                                .with_duration(action.duration_ms),
+                            );
+                            recent_actions.push(format!(
+                                "{}: {}",
+                                action.summary,
+                                action.output.chars().take(120).collect::<String>()
+                            ));
                             total_actions_count += 1;
-                            if recent_actions.len() > 10 { recent_actions.remove(0); }
+                            if recent_actions.len() > 10 {
+                                recent_actions.remove(0);
+                            }
                             last_action_report = action.output;
                             if let Some(ref s) = action.new_snapshot {
                                 self.record_snapshot_visit(s);
@@ -1427,15 +1604,25 @@ impl AgentHarness {
                                         transition = Some(change);
                                         continue 'planning;
                                     }
-                                    self.apply_steer_event(&run_id, step, &ev, &mut input, &mut committed_prefix, &mut steer_notes);
+                                    self.apply_steer_event(
+                                        &run_id,
+                                        step,
+                                        &ev,
+                                        &mut input,
+                                        &mut committed_prefix,
+                                        &mut steer_notes,
+                                    );
                                     task_record.ingest_utterance(&input);
                                     redirected = true;
                                 }
                             }
                             if redirected {
                                 if last_snap.is_none() {
-                                    last_snap = self.executor.uia.snapshot_foreground(90).await.ok();
-                                    if last_snap.is_some() { exec_gate.note_dom_refreshed(); }
+                                    last_snap =
+                                        self.executor.uia.snapshot_foreground(90).await.ok();
+                                    if last_snap.is_some() {
+                                        exec_gate.note_dom_refreshed();
+                                    }
                                 }
                                 continue;
                             }
@@ -1446,16 +1633,33 @@ impl AgentHarness {
                                 transition = Some(Change::Finished);
                                 continue;
                             }
-                            self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::RunCompleted,
-                                "Done", &final_summary).with_duration(started.elapsed().as_millis() as u64));
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::RunCompleted,
+                                    "Done",
+                                    &final_summary,
+                                )
+                                .with_duration(started.elapsed().as_millis() as u64),
+                            );
                             break;
                         }
                         Err(e) => {
                             self.live_status.write().action_flash = None;
-                            self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::Error,
-                                "Local action failed", e.to_string()));
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::Error,
+                                    "Local action failed",
+                                    e.to_string(),
+                                ),
+                            );
                             last_snap = self.executor.uia.snapshot_foreground(90).await.ok();
-                            if last_snap.is_some() { exec_gate.note_dom_refreshed(); }
+                            if last_snap.is_some() {
+                                exec_gate.note_dom_refreshed();
+                            }
                         }
                     }
                 }
@@ -1474,11 +1678,7 @@ impl AgentHarness {
                     .is_some_and(crate::tictactoe::is_tictactoe_window)
             {
                 let target_hwnd = last_snap.as_ref().map(|s| s.window.hwnd).unwrap_or(0);
-                let cursor_ref = self
-                    .executor
-                    .cursor
-                    .as_ref()
-                    .filter(|_| cfg.animate_cursor);
+                let cursor_ref = self.executor.cursor.as_ref().filter(|_| cfg.animate_cursor);
                 let traces_ref = &self.traces;
                 let run_id_ref = &run_id;
                 let live_ref = &self.live_status;
@@ -1487,7 +1687,8 @@ impl AgentHarness {
                     &self.hub,
                     cursor_ref,
                     |ply, cell_name, (cx, cy)| {
-                        let args = serde_json::json!({"square": cell_name, "x": cx, "y": cy, "ply": ply});
+                        let args =
+                            serde_json::json!({"square": cell_name, "x": cx, "y": cy, "ply": ply});
                         live_ref.write().begin_tool("tictactoe_move", &args);
                         traces_ref.push_event(
                             run_id_ref,
@@ -1543,12 +1744,22 @@ impl AgentHarness {
                     }
                     let begin = Instant::now();
                     let mv = game.next();
-                    let label = mv.map(|m| game.label(m)).unwrap_or_else(|| "Awaiting opponent".into());
+                    let label = mv
+                        .map(|m| game.label(m))
+                        .unwrap_or_else(|| "Awaiting opponent".into());
                     let args = serde_json::json!({"move":label, "ply":game.moves.len(), "search_ms":begin.elapsed().as_millis()});
                     self.live_status.write().begin_tool("computer_chess", &args);
                     self.set_status_text(format!("Computer chess · {label}"));
-                    self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolCall,
-                        format!("Local · {label}"), "").with_tool("computer_chess", args));
+                    self.traces.push_event(
+                        &run_id,
+                        TraceEvent::new(
+                            step,
+                            TraceEventKind::ToolCall,
+                            format!("Local · {label}"),
+                            "",
+                        )
+                        .with_tool("computer_chess", args),
+                    );
                     let result = tokio::select! {
                         biased;
                         _ = self.hub.cancelled() => {
@@ -1572,30 +1783,61 @@ impl AgentHarness {
                     let elapsed = begin.elapsed().as_millis() as u64;
                     match result {
                         Ok((fresh, end)) => {
-                            last_action_report = format!("Recorded {label}. Latest moves: {}",
-                                game.moves[game.moves.len().saturating_sub(6)..].join(" "));
-                            self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolResult,
-                                "Checked computer board", &last_action_report).with_duration(elapsed));
+                            last_action_report = format!(
+                                "Recorded {label}. Latest moves: {}",
+                                game.moves[game.moves.len().saturating_sub(6)..].join(" ")
+                            );
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::ToolResult,
+                                    "Checked computer board",
+                                    &last_action_report,
+                                )
+                                .with_duration(elapsed),
+                            );
                             last_snap = Some(fresh);
                             if let Some(won) = end {
                                 final_success = won;
-                                final_summary = if won {format!("Checkmate verified after {label}.")}
-                                    else {"Game ended without a verified checkmate by our side.".into()};
+                                final_summary = if won {
+                                    format!("Checkmate verified after {label}.")
+                                } else {
+                                    "Game ended without a verified checkmate by our side.".into()
+                                };
                                 if won && !pending.is_empty() {
                                     transition = Some(Change::Finished);
                                     continue;
                                 }
-                                self.traces.push_event(&run_id, TraceEvent::new(step,
-                                    if won {TraceEventKind::RunCompleted} else {TraceEventKind::Error},
-                                    "Computer game ended", &final_summary));
+                                self.traces.push_event(
+                                    &run_id,
+                                    TraceEvent::new(
+                                        step,
+                                        if won {
+                                            TraceEventKind::RunCompleted
+                                        } else {
+                                            TraceEventKind::Error
+                                        },
+                                        "Computer game ended",
+                                        &final_summary,
+                                    ),
+                                );
                                 break;
                             }
                             continue;
                         }
                         Err(e) => {
                             final_summary = e.to_string();
-                            self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::Error,
-                                "Stopped computer game", &final_summary).with_duration(elapsed));
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::Error,
+                                    "Stopped computer game",
+                                    &final_summary,
+                                )
+                                .with_duration(elapsed),
+                            );
                             break;
                         }
                     }
@@ -1606,8 +1848,10 @@ impl AgentHarness {
 
             if !continuous_mode && progress.stalled(&input.text) {
                 final_summary = "Stopped after three turns without progress. Check the active window or give a more specific instruction.".into();
-                self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::Error,
-                    "No progress", &final_summary));
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(step, TraceEventKind::Error, "No progress", &final_summary),
+                );
                 break;
             }
             // Skydive-style hybrid vision-DOM:
@@ -1646,7 +1890,10 @@ impl AgentHarness {
                         TraceEvent::new(
                             step,
                             TraceEventKind::StatusUpdate,
-                            format!("Visual Verify (360p · {}/{})", verify_passes, MAX_VISUAL_VERIFY_PASSES),
+                            format!(
+                                "Visual Verify (360p · {}/{})",
+                                verify_passes, MAX_VISUAL_VERIFY_PASSES
+                            ),
                             detail,
                         ),
                     );
@@ -1656,8 +1903,9 @@ impl AgentHarness {
                 if let Some(ref snap) = last_snap {
                     let is_self = mousebot_uia::is_self_process(&snap.window.process_name);
                     if !is_self && needs_canvas_vision(snap, &input.text, round) {
-                        let is_paint_draw = snap.window.process_name.eq_ignore_ascii_case("mspaint.exe")
-                            && drawing_request(&input.text);
+                        let is_paint_draw =
+                            snap.window.process_name.eq_ignore_ascii_case("mspaint.exe")
+                                && drawing_request(&input.text);
                         let is_chess = is_chess_snap(snap);
                         let res = if is_paint_draw || is_chess {
                             mousebot_cursor::ScreenResolution::P360
@@ -1708,7 +1956,7 @@ impl AgentHarness {
                 }
             }
 
-            if let Some([l,t,r,b]) = paper {
+            if let Some([l, t, r, b]) = paper {
                 auto_shot_note.push_str(&format!("Blank Paint canvas: SCREEN pixels x={l}..{r}, y={t}..{b}. Center artwork at ({},{}). Leave a margin on all sides.\n", (l+r)/2, (t+b)/2));
             }
             if let Some(ref snap) = last_snap {
@@ -1774,7 +2022,9 @@ impl AgentHarness {
                     turn_prompt.push_str(&session_mem);
                 }
             }
-            if let Some(prev) = continuation.filter(|prev| prev.success && input.extends(&prev.latest_input)) {
+            if let Some(prev) =
+                continuation.filter(|prev| prev.success && input.extends(&prev.latest_input))
+            {
                 turn_prompt.push_str(&format!(
                     "Already executed during this sentence: {}. Continue from the current screen without repeating it.\n",
                     prev.summary
@@ -1851,23 +2101,38 @@ impl AgentHarness {
             }
 
             let paint_plan = matches!(cfg.provider, mousebot_core::ProviderKind::Codex)
-                && last_snap.as_ref().is_some_and(|s| s.window.process_name.eq_ignore_ascii_case("mspaint.exe"))
+                && last_snap
+                    .as_ref()
+                    .is_some_and(|s| s.window.process_name.eq_ignore_ascii_case("mspaint.exe"))
                 && drawing_request(&input.text);
             let reviewing_paint = paint_plan && verify_passes > 0 && !pending_images.is_empty();
             if reviewing_paint {
-                turn_prompt = format!("Review only. Goal: {}\nExecuted: {}\n{}\nReturn one JSON object. Do not repeat the drawing.",
-                    input.text, last_action_report, auto_shot_note.lines().next().unwrap_or(""));
+                turn_prompt = format!(
+                    "Review only. Goal: {}\nExecuted: {}\n{}\nReturn one JSON object. Do not repeat the drawing.",
+                    input.text,
+                    last_action_report,
+                    auto_shot_note.lines().next().unwrap_or("")
+                );
             }
             // Honor the user's chosen reasoning effort directly (no silent Low -> Medium slowdown!).
             let turn_effort = cfg.reasoning_effort;
             let native_form = cfg.provider == mousebot_core::ProviderKind::Antigravity
-                && pending_images.is_empty() && last_snap.as_ref().is_some_and(|snap| {
+                && pending_images.is_empty()
+                && last_snap.as_ref().is_some_and(|snap| {
                     let goal = input.text.to_ascii_lowercase();
                     !snap.nodes.iter().any(|n| n.role == "doc")
-                        && snap.nodes.iter().any(|n| matches!(n.role.as_str(), "edit"|"chk"|"combo"))
-                        && ["type ", "click ", "toggle ", "select "].iter().any(|v|goal.contains(v))
-                        && !["open ", "launch ", "switch ", "draw ", "paste ", "file ", "search "]
-                            .iter().any(|v|goal.contains(v))
+                        && snap
+                            .nodes
+                            .iter()
+                            .any(|n| matches!(n.role.as_str(), "edit" | "chk" | "combo"))
+                        && ["type ", "click ", "toggle ", "select "]
+                            .iter()
+                            .any(|v| goal.contains(v))
+                        && ![
+                            "open ", "launch ", "switch ", "draw ", "paste ", "file ", "search ",
+                        ]
+                        .iter()
+                        .any(|v| goal.contains(v))
                 });
             let (turn_model_ref, is_escalated_turn) =
                 escalation.select_turn_model(&cfg.model, &cfg.stuck_escalation_model);
@@ -1921,7 +2186,8 @@ impl AgentHarness {
             let traces_stream = self.traces.clone();
             let run_id_stream = run_id.clone();
             let stream_started = started;
-            let (stream_act_tx, mut stream_act_rx) = mpsc::unbounded_channel::<mousebot_providers::StreamedAction>();
+            let (stream_act_tx, mut stream_act_rx) =
+                mpsc::unbounded_channel::<mousebot_providers::StreamedAction>();
             let stream_watcher = tokio::spawn(async move {
                 let mut json = String::new();
                 let mut parser = StreamingActionParser::new();
@@ -1980,8 +2246,7 @@ impl AgentHarness {
             let first_press_prefetch = last_snap
                 .as_ref()
                 .and_then(|s| crate::plan_guard::guess_first_press(&input.text, s));
-            let turn_future = providers
-                .send_turn(&cfg.provider, cfg.api(), &req, Some(delta_tx));
+            let turn_future = providers.send_turn(&cfg.provider, cfg.api(), &req, Some(delta_tx));
             tokio::pin!(turn_future);
 
             let mut interrupted_by_steer: Option<SteerEvent> = None;
@@ -2007,7 +2272,8 @@ impl AgentHarness {
                         bg_p.cancel_inflight(&bg_k).await;
                     });
                     let ack_ms = cancel_t0.elapsed().as_millis() as u64;
-                    self.traces.update_metrics(&run_id, |m| m.cancel_ack_ms = Some(ack_ms));
+                    self.traces
+                        .update_metrics(&run_id, |m| m.cancel_ack_ms = Some(ack_ms));
                     break None;
                 }
                 tokio::select! {
@@ -2187,7 +2453,9 @@ impl AgentHarness {
                 }
             };
             stream_watcher.abort();
-            if transition.is_some() { continue; }
+            if transition.is_some() {
+                continue;
+            }
 
             if restarted_for_steer && !self.hub.is_cancelled() {
                 if let Some(st_ev) = interrupted_by_steer.take() {
@@ -2203,7 +2471,12 @@ impl AgentHarness {
                 final_summary = "Cancelled by user.".into();
                 self.traces.push_event(
                     &run_id,
-                    TraceEvent::new(step, TraceEventKind::RunCancelled, "Run Cancelled", &final_summary),
+                    TraceEvent::new(
+                        step,
+                        TraceEventKind::RunCancelled,
+                        "Run Cancelled",
+                        &final_summary,
+                    ),
                 );
                 break;
             }
@@ -2245,14 +2518,21 @@ impl AgentHarness {
                     }
                     // Only restart an untouched first turn. Re-enter planning to drain
                     // new speech and rebuild the request, never replay a committed tool.
-                    if cfg.network_health_monitoring && retry_initial_turn(
-                        &diag, offline_attempts, round, local_actions_count + streamed_actions_count,
-                    ) {
+                    if cfg.network_health_monitoring
+                        && retry_initial_turn(
+                            &diag,
+                            offline_attempts,
+                            round,
+                            local_actions_count + streamed_actions_count,
+                        )
+                    {
                         offline_attempts += 1;
                         providers.invalidate_readiness(&cfg.provider);
                         model_ready = false;
                         self.retry_offline(offline_attempts, &run_id, step).await;
-                        if pinned_hwnd.is_none() { last_snap = None; }
+                        if pinned_hwnd.is_none() {
+                            last_snap = None;
+                        }
                         round -= 1;
                         continue 'planning;
                     }
@@ -2274,7 +2554,6 @@ impl AgentHarness {
             };
 
             if !resp.thoughts.trim().is_empty() {
-
                 self.traces.push_event(
                     &run_id,
                     TraceEvent::new(
@@ -2305,19 +2584,31 @@ impl AgentHarness {
                     if let Some(msg) = provider_limit(&resp.raw_text, cfg.provider.display_name()) {
                         provider_blocked = true;
                         providers.invalidate_readiness(&cfg.provider);
-                        self.traces.push_event(&run_id, TraceEvent::new(
-                            step, TraceEventKind::Error, "Provider limit", &msg,
-                        ).with_duration(resp.elapsed_ms));
+                        self.traces.push_event(
+                            &run_id,
+                            TraceEvent::new(step, TraceEventKind::Error, "Provider limit", &msg)
+                                .with_duration(resp.elapsed_ms),
+                        );
                         final_summary = msg;
                         break;
                     }
                     parse_failures += 1;
                     escalation.record_stuck(&cfg.stuck_escalation_model);
                     if parse_failures >= 2 {
-                        final_summary = format!("{} returned two unreadable plans. Try again or switch models.", cfg.provider.display_name());
-                        self.traces.push_event(&run_id, TraceEvent::new(
-                            step, TraceEventKind::Error, "Invalid model response", &final_summary,
-                        ).with_duration(resp.elapsed_ms));
+                        final_summary = format!(
+                            "{} returned two unreadable plans. Try again or switch models.",
+                            cfg.provider.display_name()
+                        );
+                        self.traces.push_event(
+                            &run_id,
+                            TraceEvent::new(
+                                step,
+                                TraceEventKind::Error,
+                                "Invalid model response",
+                                &final_summary,
+                            )
+                            .with_duration(resp.elapsed_ms),
+                        );
                         break;
                     }
                     self.traces.push_event(
@@ -2339,12 +2630,22 @@ impl AgentHarness {
 
             // A CLI may mistake the absence of an in-process canvas for a missing
             // renderer. Recover once, without repeating any already executed action.
-            if paint_plan && verify_passes == 0 && !reminded_renderer
-                && matches!(&decision, AgentDecision::Done { summary, .. } if missing_draw_tool(summary)) {
+            if paint_plan
+                && verify_passes == 0
+                && !reminded_renderer
+                && matches!(&decision, AgentDecision::Done { summary, .. } if missing_draw_tool(summary))
+            {
                 reminded_renderer = true;
                 recovery_note = "Return JSON coordinates for the external Rust renderer. The renderer accepts draw_strokes directly. No local tool invocation is needed.".into();
-                self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::StatusUpdate,
-                    "Requesting drawing geometry", &recovery_note));
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(
+                        step,
+                        TraceEventKind::StatusUpdate,
+                        "Requesting drawing geometry",
+                        &recovery_note,
+                    ),
+                );
                 continue;
             }
             match decision {
@@ -2364,7 +2665,10 @@ impl AgentHarness {
                                 step,
                                 TraceEventKind::StatusUpdate,
                                 "Rejected placeholder done",
-                                format!("Raw: {}", resp.raw_text.chars().take(240).collect::<String>()),
+                                format!(
+                                    "Raw: {}",
+                                    resp.raw_text.chars().take(240).collect::<String>()
+                                ),
                             ),
                         );
                         recovery_note = format!(
@@ -2616,15 +2920,33 @@ impl AgentHarness {
                 }
 
                 AgentDecision::Steps { thought, steps } if steps.is_empty() => {
-                    self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::StatusUpdate,
-                        "No action yet", thought.unwrap_or_default()).with_duration(resp.elapsed_ms));
+                    self.traces.push_event(
+                        &run_id,
+                        TraceEvent::new(
+                            step,
+                            TraceEventKind::StatusUpdate,
+                            "No action yet",
+                            thought.unwrap_or_default(),
+                        )
+                        .with_duration(resp.elapsed_ms),
+                    );
                     if !input.is_final
                         && let Ok(Some(ev)) = tokio::time::timeout(
-                            std::time::Duration::from_millis(900), next_user_intent(steer_rx)).await
+                            std::time::Duration::from_millis(900),
+                            next_user_intent(steer_rx),
+                        )
+                        .await
                     {
                         transition = agenda::route(&input, &ev);
                         if transition.is_none() {
-                            self.apply_steer_event(&run_id, step, &ev, &mut input, &mut committed_prefix, &mut steer_notes);
+                            self.apply_steer_event(
+                                &run_id,
+                                step,
+                                &ev,
+                                &mut input,
+                                &mut committed_prefix,
+                                &mut steer_notes,
+                            );
                         }
                     }
                     if input.is_final {
@@ -2637,11 +2959,12 @@ impl AgentHarness {
                     if reviewing_paint {
                         let small_stroke_fix = steps.len() == 1
                             && steps[0].tool == "draw_strokes"
-                            && crate::executor::parse_draw_strokes_args(&steps[0].args)
-                                .is_ok_and(|lines| {
+                            && crate::executor::parse_draw_strokes_args(&steps[0].args).is_ok_and(
+                                |lines| {
                                     lines.len() <= 5
                                         && lines.iter().map(Vec::len).sum::<usize>() <= 48
-                                });
+                                },
+                            );
                         let fill_color_fix = !steps.is_empty()
                             && steps.len() <= 24
                             && steps
@@ -2660,8 +2983,15 @@ impl AgentHarness {
                                 || verify_passes >= MAX_VISUAL_VERIFY_PASSES)
                         {
                             final_summary = "Drawing made. Verification requested another redraw, so I stopped to preserve the canvas.".into();
-                            self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::Error,
-                                "Prevented repeated drawing", &final_summary));
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::Error,
+                                    "Prevented repeated drawing",
+                                    &final_summary,
+                                ),
+                            );
                             break;
                         }
                     }
@@ -2682,23 +3012,36 @@ impl AgentHarness {
                     // Execute the ENTIRE planned step sequence through to completion without any
                     // arbitrary step cap (like a coding agent completing the full edit, then verifying once).
                     let pre_batch_snap = last_snap.clone();
-                    let batch_steps = if pre_batch_snap.as_ref().and_then(excalidraw_canvas_hint).is_some()
-                        && !steps.iter().any(|s| matches!(s.tool.as_str(),"switch_tab"|"open_url"|"focus_window"|"open_app")) {
+                    let batch_steps = if pre_batch_snap
+                        .as_ref()
+                        .and_then(excalidraw_canvas_hint)
+                        .is_some()
+                        && !steps.iter().any(|s| {
+                            matches!(
+                                s.tool.as_str(),
+                                "switch_tab" | "open_url" | "focus_window" | "open_app"
+                            )
+                        }) {
                         crate::shapes::native(steps, &input.text)
-                    } else {steps};
+                    } else {
+                        steps
+                    };
                     let batch_len = batch_steps.len();
                     // Don't transform outlines independently of subsequent bucket fills.
-                    if batch_steps.iter().skip_while(|s| s.tool != "draw_strokes").skip(1)
-                        .any(|s| matches!(s.tool.as_str(), "click" | "drag" | "draw_strokes")) {
+                    if batch_steps
+                        .iter()
+                        .skip_while(|s| s.tool != "draw_strokes")
+                        .skip(1)
+                        .any(|s| matches!(s.tool.as_str(), "click" | "drag" | "draw_strokes"))
+                    {
                         paper = None;
                     }
                     let in_static_canvas = pre_batch_snap
                         .as_ref()
                         .is_some_and(|s| is_canvas_app_snap(s));
-                    let in_chess_game = pre_batch_snap
-                        .as_ref()
-                        .is_some_and(is_chess_snap);
-                    let batch_has_draw_strokes = batch_steps.iter().any(|s| s.tool == "draw_strokes");
+                    let in_chess_game = pre_batch_snap.as_ref().is_some_and(is_chess_snap);
+                    let batch_has_draw_strokes =
+                        batch_steps.iter().any(|s| s.tool == "draw_strokes");
                     let batch_needs_verify = !in_chess_game
                         && is_visual_creation_batch(&batch_steps, in_static_canvas, &input.text)
                         && verify_passes < MAX_VISUAL_VERIFY_PASSES;
@@ -2714,7 +3057,9 @@ impl AgentHarness {
                                     return false;
                                 }
                                 let curr_is_plain_sleep = batch_steps[i].tool == "wait"
-                                    && !crate::executor::has_semantic_dom_watch(&batch_steps[i].args)
+                                    && !crate::executor::has_semantic_dom_watch(
+                                        &batch_steps[i].args,
+                                    )
                                     && !batch_steps[i]
                                         .args
                                         .get("until_change")
@@ -2821,10 +3166,18 @@ impl AgentHarness {
                                 GateVerdict::Allow => {
                                     if idx == 0 && planned.tool == "click" {
                                         if let Some(ref pf) = first_press_prefetch {
-                                            let id_hit = planned.args.get("id").and_then(|v| v.as_str()) == Some(pf.element_id.as_str());
-                                            let name_hit = planned.args.get("name").and_then(|v| v.as_str())
+                                            let id_hit =
+                                                planned.args.get("id").and_then(|v| v.as_str())
+                                                    == Some(pf.element_id.as_str());
+                                            let name_hit = planned
+                                                .args
+                                                .get("name")
+                                                .and_then(|v| v.as_str())
                                                 .is_some_and(|n| n.eq_ignore_ascii_case(&pf.name));
-                                            if (id_hit || name_hit) && !pf.is_consequential && !pf.is_protected {
+                                            if (id_hit || name_hit)
+                                                && !pf.is_consequential
+                                                && !pf.is_protected
+                                            {
                                                 self.traces.push_event(
                                                     &run_id,
                                                     TraceEvent::new(
@@ -2839,11 +3192,17 @@ impl AgentHarness {
                                     }
                                     if cfg.confirm_dialog_enabled
                                         && pinned_hwnd.is_none()
-                                        && mousebot_providers::is_consequential_step(&planned.tool, &planned.args)
+                                        && mousebot_providers::is_consequential_step(
+                                            &planned.tool,
+                                            &planned.args,
+                                        )
                                     {
                                         if let Some(ref handler) = self.confirm_handler {
                                             let h = Arc::clone(handler);
-                                            let action_lbl = crate::executor::action_caption(&planned.tool, &planned.args);
+                                            let action_lbl = crate::executor::action_caption(
+                                                &planned.tool,
+                                                &planned.args,
+                                            );
                                             let win_title = last_snap
                                                 .as_ref()
                                                 .map(|s| s.window.title.clone())
@@ -2911,7 +3270,14 @@ impl AgentHarness {
                                     continue 'planning;
                                 }
                                 plan_revised |= agenda::revises_plan(&planned_for, &ev);
-                                self.apply_steer_event(&run_id, step, &ev, &mut input, &mut committed_prefix, &mut steer_notes);
+                                self.apply_steer_event(
+                                    &run_id,
+                                    step,
+                                    &ev,
+                                    &mut input,
+                                    &mut committed_prefix,
+                                    &mut steer_notes,
+                                );
                                 interrupted_by_steer = Some(input.clone());
                             }
                         }
@@ -2921,10 +3287,13 @@ impl AgentHarness {
                         if plan_revised {
                             recovery_note = format!(
                                 "The user changed the request, so the last {} planned steps were not run. Updated goal: \"{}\". Plan again from the current screen, without repeating finished steps.",
-                                batch_len - idx, input.text
+                                batch_len - idx,
+                                input.text
                             );
                             // Queued steps may have skipped observation, so look again before planning.
-                            if pinned_hwnd.is_none() { last_snap = None; }
+                            if pinned_hwnd.is_none() {
+                                last_snap = None;
+                            }
                             break;
                         }
                         if interrupted_by_steer.is_some() || !input.is_final {
@@ -2945,7 +3314,14 @@ impl AgentHarness {
                                             transition = Some(change);
                                             continue 'planning;
                                         }
-                                        self.apply_steer_event(&run_id, step, &ev, &mut input, &mut committed_prefix, &mut steer_notes);
+                                        self.apply_steer_event(
+                                            &run_id,
+                                            step,
+                                            &ev,
+                                            &mut input,
+                                            &mut committed_prefix,
+                                            &mut steer_notes,
+                                        );
                                     }
                                 }
                                 recovery_note = format!(
@@ -2973,7 +3349,14 @@ impl AgentHarness {
                                             transition = Some(change);
                                             continue 'planning;
                                         }
-                                        self.apply_steer_event(&run_id, step, &ev, &mut input, &mut committed_prefix, &mut steer_notes);
+                                        self.apply_steer_event(
+                                            &run_id,
+                                            step,
+                                            &ev,
+                                            &mut input,
+                                            &mut committed_prefix,
+                                            &mut steer_notes,
+                                        );
                                     }
                                 }
                                 recovery_note = format!(
@@ -3068,9 +3451,17 @@ impl AgentHarness {
                             // have polish budget left, reject premature `done` and finish it cleanly!
                             let admits_unfinished = {
                                 let low = final_summary.to_ascii_lowercase();
-                                ["remains uncolored", "still uncolored", "uncolored", "not yet colored", "still unfilled", "half finished", "still missing"]
-                                    .iter()
-                                    .any(|p| low.contains(p))
+                                [
+                                    "remains uncolored",
+                                    "still uncolored",
+                                    "uncolored",
+                                    "not yet colored",
+                                    "still unfilled",
+                                    "half finished",
+                                    "still missing",
+                                ]
+                                .iter()
+                                .any(|p| low.contains(p))
                             };
                             if admits_unfinished
                                 && last_snap.as_ref().is_some_and(is_canvas_app_snap)
@@ -3084,13 +3475,21 @@ impl AgentHarness {
                                 break;
                             }
                             final_success = !is_clarification_or_incomplete(&final_summary);
-                            if final_success && !pending.is_empty() && !is_placeholder_done(&final_summary) {
+                            if final_success
+                                && !pending.is_empty()
+                                && !is_placeholder_done(&final_summary)
+                            {
                                 transition = Some(Change::Finished);
                                 continue 'planning;
                             }
                             self.traces.push_event(
                                 &run_id,
-                                TraceEvent::new(step, TraceEventKind::RunCompleted, if final_success { "Done" } else { "Needs Input" }, &final_summary),
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::RunCompleted,
+                                    if final_success { "Done" } else { "Needs Input" },
+                                    &final_summary,
+                                ),
                             );
                             aborted = true;
                             break;
@@ -3099,12 +3498,21 @@ impl AgentHarness {
                         // If this is step 2+ of a batch and references an ID from pre_batch_snap,
                         // enrich with its exact element name so re-lookup survives DOM shifts!
                         if idx > 0 {
-                            if let (Some(pre), Some(obj)) = (&pre_batch_snap, planned.args.as_object_mut()) {
+                            if let (Some(pre), Some(obj)) =
+                                (&pre_batch_snap, planned.args.as_object_mut())
+                            {
                                 if !obj.contains_key("name") {
-                                    if let Some(id_str) = obj.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()) {
+                                    if let Some(id_str) = obj
+                                        .get("id")
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| s.to_string())
+                                    {
                                         if let Some(orig) = pre.find_node(Some(&id_str), None) {
                                             if !orig.name.is_empty() {
-                                                obj.insert("name".into(), serde_json::Value::String(orig.name.clone()));
+                                                obj.insert(
+                                                    "name".into(),
+                                                    serde_json::Value::String(orig.name.clone()),
+                                                );
                                                 obj.remove("id");
                                             }
                                         }
@@ -3116,10 +3524,16 @@ impl AgentHarness {
                         // A watch may resolve to different buttons on the final round.
                         // Bind only after the watch, never to an ID from before submission.
                         if planned.tool == "click" {
-                            if let Some(names) = planned.args.get("one_of").and_then(|v| v.as_str()) {
-                                let target = last_snap.as_ref().filter(|snap| {
-                                    pre_batch_snap.as_ref().is_some_and(|pre| pre.window.hwnd == snap.window.hwnd)
-                                }).and_then(|snap| crate::executor::enabled_button(snap, names));
+                            if let Some(names) = planned.args.get("one_of").and_then(|v| v.as_str())
+                            {
+                                let target = last_snap
+                                    .as_ref()
+                                    .filter(|snap| {
+                                        pre_batch_snap
+                                            .as_ref()
+                                            .is_some_and(|pre| pre.window.hwnd == snap.window.hwnd)
+                                    })
+                                    .and_then(|snap| crate::executor::enabled_button(snap, names));
                                 let Some(node) = target else {
                                     batch_reports.push(format!("No unique enabled button for {names}. Inspect the current UI."));
                                     break;
@@ -3136,7 +3550,11 @@ impl AgentHarness {
                         // Loop guard check (allow repeated passive `wait`/`watch_dom` monitors in continuous mode)
                         let is_passive_watch = continuous_mode
                             && matches!(planned.tool.as_str(), "wait" | "watch_dom")
-                            && (planned.args.get("until_change").and_then(|v| v.as_bool()).unwrap_or(false)
+                            && (planned
+                                .args
+                                .get("until_change")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false)
                                 || planned.args.get("watch_text").is_some()
                                 || planned.args.get("wait_for").is_some()
                                 || planned.args.get("wait_gone").is_some()
@@ -3176,10 +3594,14 @@ impl AgentHarness {
                         // Pinned test actions must not follow a foreground switch, including
                         // one that happened while the provider was still planning.
                         if let Some(hwnd) = pinned_hwnd {
-                            if mousebot_cursor::foreground_window_rect().map(|w|w.0) != Some(hwnd) {
+                            if mousebot_cursor::foreground_window_rect().map(|w| w.0) != Some(hwnd)
+                            {
                                 let _ = self.executor.focus_hwnd(hwnd);
-                                if mousebot_cursor::foreground_window_rect().map(|w|w.0) != Some(hwnd) {
-                                    final_summary = "Sandbox lost focus. Stopped before sending input.".into();
+                                if mousebot_cursor::foreground_window_rect().map(|w| w.0)
+                                    != Some(hwnd)
+                                {
+                                    final_summary =
+                                        "Sandbox lost focus. Stopped before sending input.".into();
                                     aborted = true;
                                     break;
                                 }
@@ -3257,12 +3679,16 @@ impl AgentHarness {
                                 if !first_dispatch_recorded {
                                     first_dispatch_recorded = true;
                                     let d_ms = started.elapsed().as_millis() as u64;
-                                    self.traces.update_metrics(&run_id, |m| m.first_dispatch_ms = Some(d_ms));
+                                    self.traces.update_metrics(&run_id, |m| {
+                                        m.first_dispatch_ms = Some(d_ms)
+                                    });
                                 }
                                 if !first_effect_recorded {
                                     first_effect_recorded = true;
                                     let e_ms = started.elapsed().as_millis() as u64;
-                                    self.traces.update_metrics(&run_id, |m| m.first_effect_ms = Some(e_ms));
+                                    self.traces.update_metrics(&run_id, |m| {
+                                        m.first_effect_ms = Some(e_ms)
+                                    });
                                 }
                                 task_record.record_effect(
                                     step,
@@ -3275,12 +3701,22 @@ impl AgentHarness {
                                 if last_snap.as_ref().is_some_and(is_canvas_app_snap) {
                                     match exec.tool.as_str() {
                                         "click" => {
-                                            if let Some(n) = planned.args.get("name").and_then(|v| v.as_str()) {
+                                            if let Some(n) =
+                                                planned.args.get("name").and_then(|v| v.as_str())
+                                            {
                                                 let nl = n.to_ascii_lowercase();
                                                 if matches!(
                                                     nl.as_str(),
-                                                    "rectangle" | "diamond" | "ellipse" | "oval" | "circle"
-                                                        | "arrow" | "line" | "draw" | "text" | "sticky note"
+                                                    "rectangle"
+                                                        | "diamond"
+                                                        | "ellipse"
+                                                        | "oval"
+                                                        | "circle"
+                                                        | "arrow"
+                                                        | "line"
+                                                        | "draw"
+                                                        | "text"
+                                                        | "sticky note"
                                                 ) {
                                                     active_canvas_tool = n.to_string();
                                                 }
@@ -3309,8 +3745,11 @@ impl AgentHarness {
                                             }
                                         }
                                         "type_text" => {
-                                            if let Some(txt) = planned.args.get("text").and_then(|v| v.as_str()) {
-                                                task_record.attach_canvas_label(last_canvas_click_xy, txt);
+                                            if let Some(txt) =
+                                                planned.args.get("text").and_then(|v| v.as_str())
+                                            {
+                                                task_record
+                                                    .attach_canvas_label(last_canvas_click_xy, txt);
                                             }
                                         }
                                         "hotkey" => {
@@ -3339,7 +3778,8 @@ impl AgentHarness {
                                 }
                                 if let Some(ref snap) = exec.new_snapshot {
                                     exec_gate.note_dom_refreshed();
-                                    self.verifier.note_scene_mutated(snap.window.hwnd, exec.duration_ms);
+                                    self.verifier
+                                        .note_scene_mutated(snap.window.hwnd, exec.duration_ms);
                                 }
                                 if !observe_after {
                                     // Brief 30ms inter-step settle so Chromium/Docs processes focus or hotkeys
@@ -3348,7 +3788,8 @@ impl AgentHarness {
                                 }
                                 {
                                     let mut st = self.live_status.write();
-                                    let entry = format!("{} ({}ms)", exec.summary, exec.duration_ms);
+                                    let entry =
+                                        format!("{} ({}ms)", exec.summary, exec.duration_ms);
                                     st.status_text = exec.summary.clone();
                                     st.tool_text = entry.clone();
                                     st.tool_history.push(entry);
@@ -3366,7 +3807,10 @@ impl AgentHarness {
                                     )
                                     .with_duration(exec.duration_ms),
                                 );
-                                let changed = exec.new_snapshot.as_ref().zip(last_snap.as_ref())
+                                let changed = exec
+                                    .new_snapshot
+                                    .as_ref()
+                                    .zip(last_snap.as_ref())
                                     .is_some_and(|(new, old)| new.diff_from(old).is_some());
                                 progress.observe(&planned, changed);
                                 if changed {
@@ -3379,12 +3823,21 @@ impl AgentHarness {
                                                 .as_ref()
                                                 .and_then(|s| {
                                                     s.find_node(
-                                                        planned.args.get("id").and_then(|v| v.as_str()),
-                                                        planned.args.get("name").and_then(|v| v.as_str()),
+                                                        planned
+                                                            .args
+                                                            .get("id")
+                                                            .and_then(|v| v.as_str()),
+                                                        planned
+                                                            .args
+                                                            .get("name")
+                                                            .and_then(|v| v.as_str()),
                                                     )
                                                 })
                                                 .is_some_and(|n| {
-                                                    matches!(n.role.as_str(), "combo" | "menu" | "item" | "tab")
+                                                    matches!(
+                                                        n.role.as_str(),
+                                                        "combo" | "menu" | "item" | "tab"
+                                                    )
                                                 })));
                                 if is_filter_or_dropdown_change {
                                     batch_reports.push(
@@ -3392,7 +3845,11 @@ impl AgentHarness {
                                     );
                                 }
                                 batch_reports.push(format!("- {}: {}", exec.tool, exec.output));
-                                recent_actions.push(format!("{}: {}", exec.summary, exec.output.chars().take(120).collect::<String>()));
+                                recent_actions.push(format!(
+                                    "{}: {}",
+                                    exec.summary,
+                                    exec.output.chars().take(120).collect::<String>()
+                                ));
                                 total_actions_count += 1;
                                 if recent_actions.len() > 10 {
                                     recent_actions.remove(0);
@@ -3435,7 +3892,8 @@ impl AgentHarness {
                                         match self.executor.uia.snapshot_window(hwnd, 90).await {
                                             Ok(pinned) => Some(pinned),
                                             Err(_) => {
-                                                final_summary = "Sandbox window no longer available.".into();
+                                                final_summary =
+                                                    "Sandbox window no longer available.".into();
                                                 aborted = true;
                                                 break;
                                             }
@@ -3459,7 +3917,10 @@ impl AgentHarness {
                                                     TraceEvent::new(
                                                         step,
                                                         TraceEventKind::DomSnapshot,
-                                                        format!("Post-action DOM Diff ({} nodes)", new_snap.nodes.len()),
+                                                        format!(
+                                                            "Post-action DOM Diff ({} nodes)",
+                                                            new_snap.nodes.len()
+                                                        ),
                                                         diff,
                                                     )
                                                     .with_duration(new_snap.captured_ms),
@@ -3468,7 +3929,9 @@ impl AgentHarness {
                                         }
                                     }
                                     last_snap = Some(new_snap);
-                                    if let crate::plan_guard::PlanStepVerdict::Halt { reason } = post_verdict {
+                                    if let crate::plan_guard::PlanStepVerdict::Halt { reason } =
+                                        post_verdict
+                                    {
                                         self.traces.push_event(
                                             &run_id,
                                             TraceEvent::new(
@@ -3497,10 +3960,17 @@ impl AgentHarness {
                                 let emsg = format!("Error in {}: {err:#}", planned.tool);
                                 self.traces.push_event(
                                     &run_id,
-                                    TraceEvent::new(step, TraceEventKind::Error, "Tool Error", &emsg),
+                                    TraceEvent::new(
+                                        step,
+                                        TraceEventKind::Error,
+                                        "Tool Error",
+                                        &emsg,
+                                    ),
                                 );
                                 batch_reports.push(format!("- {} ERROR: {err:#}", planned.tool));
-                                if verify_passes > 0 && last_snap.as_ref().is_some_and(is_canvas_app_snap) {
+                                if verify_passes > 0
+                                    && last_snap.as_ref().is_some_and(is_canvas_app_snap)
+                                {
                                     // Don't burn a visual verification pass on a coordinate/tool error —
                                     // retry the polish fix cleanly!
                                     needs_visual_verify = true;
@@ -3555,13 +4025,16 @@ impl AgentHarness {
             m.started_before_speech_end |= started_before_speech_end;
             m.verification_state = verification_state;
         });
-        self.traces.finish_run(&run_id, final_success, &final_summary);
+        self.traces
+            .finish_run(&run_id, final_success, &final_summary);
         {
             let mut st = self.live_status.write();
             st.running = false;
             st.offline_retry = None;
             st.activity = Activity::Idle;
-            if !final_success { st.action_flash = None; }
+            if !final_success {
+                st.action_flash = None;
+            }
             st.publish_reply(&final_summary);
             st.status_text = if final_success {
                 format!("Done ({}ms): {}", total_ms, final_summary)
@@ -3571,14 +4044,27 @@ impl AgentHarness {
         }
 
         // Persist a compact turn record to session-log.md for 1M+ token recall via memory_search!
-        if !input.text.trim().is_empty() && !final_summary.trim().is_empty() && !self.hub.is_cancelled() {
-            self.executor.memory.append_session_turn(&input.text, &final_summary);
+        if !input.text.trim().is_empty()
+            && !final_summary.trim().is_empty()
+            && !self.hub.is_cancelled()
+        {
+            self.executor
+                .memory
+                .append_session_turn(&input.text, &final_summary);
         }
 
         // Publish only after both status and total duration are committed, so a
         // local task shorter than a UI frame cannot leave the UI showing Running.
-        self.traces.push_event(&run_id, TraceEvent::new(offset + steps_taken,
-            TraceEventKind::StatusUpdate, "Ready", "").with_duration(total_ms));
+        self.traces.push_event(
+            &run_id,
+            TraceEvent::new(
+                offset + steps_taken,
+                TraceEventKind::StatusUpdate,
+                "Ready",
+                "",
+            )
+            .with_duration(total_ms),
+        );
 
         if provider_blocked {
             used_provider = false;
@@ -3633,8 +4119,16 @@ impl AgentHarness {
             summary: final_summary,
             steps_taken,
             cancel_epoch,
-            pending_tasks: if self.hub.is_cancelled() { Vec::new() } else { pending },
-            task_record: if self.hub.is_cancelled() { None } else { Some(task_record) },
+            pending_tasks: if self.hub.is_cancelled() {
+                Vec::new()
+            } else {
+                pending
+            },
+            task_record: if self.hub.is_cancelled() {
+                None
+            } else {
+                Some(task_record)
+            },
             total_ms,
         })
     }
@@ -3728,12 +4222,20 @@ impl AgentHarness {
                         ),
                     ),
                 );
-                notes.push(format!("[LIVE USER STEER]: Full cumulative goal is now: \"{}\"", input.text));
+                notes.push(format!(
+                    "[LIVE USER STEER]: Full cumulative goal is now: \"{}\"",
+                    input.text
+                ));
             }
             SteerSource::DomChange => {
                 self.traces.push_event(
                     run_id,
-                    TraceEvent::new(step, TraceEventKind::DomChangeSteer, "Live UIA DOM Change", &ev.text),
+                    TraceEvent::new(
+                        step,
+                        TraceEventKind::DomChangeSteer,
+                        "Live UIA DOM Change",
+                        &ev.text,
+                    ),
                 );
                 notes.push(format!("[DOM CHANGED]:\n{}", ev.text));
             }
@@ -3744,7 +4246,9 @@ impl AgentHarness {
     }
 }
 
-async fn next_user_intent(rx: &mut tokio::sync::broadcast::Receiver<SteerEvent>) -> Option<SteerEvent> {
+async fn next_user_intent(
+    rx: &mut tokio::sync::broadcast::Receiver<SteerEvent>,
+) -> Option<SteerEvent> {
     loop {
         match rx.recv().await {
             Ok(ev) if ev.is_user_intent() => return Some(ev),
@@ -3869,11 +4373,7 @@ fn is_visual_creation_step(tool: &str, in_canvas_app: bool) -> bool {
     tool == "draw_strokes" || (in_canvas_app && tool == "drag")
 }
 
-fn is_visual_creation_batch(
-    steps: &[PlannedStep],
-    in_canvas_app: bool,
-    goal: &str,
-) -> bool {
+fn is_visual_creation_batch(steps: &[PlannedStep], in_canvas_app: bool, goal: &str) -> bool {
     if steps.iter().any(|s| s.tool == "draw_strokes") {
         return true;
     }
@@ -3887,13 +4387,36 @@ fn is_visual_creation_batch(
     {
         return false;
     }
-    if steps.iter().any(|s| is_visual_creation_step(&s.tool, in_canvas_app)) {
+    if steps
+        .iter()
+        .any(|s| is_visual_creation_step(&s.tool, in_canvas_app))
+    {
         return true;
     }
     let creation_goal = [
-        "draw", "paint", "sketch", "color", "colour", "fill", "design", "illustrat",
-        "diagram", "model", "sculpt", "build", "make a ", "create a ", "add a ",
-        "3d ", "house", "scene", "mesh", "donut", "torus", "cube", "shape",
+        "draw",
+        "paint",
+        "sketch",
+        "color",
+        "colour",
+        "fill",
+        "design",
+        "illustrat",
+        "diagram",
+        "model",
+        "sculpt",
+        "build",
+        "make a ",
+        "create a ",
+        "add a ",
+        "3d ",
+        "house",
+        "scene",
+        "mesh",
+        "donut",
+        "torus",
+        "cube",
+        "shape",
     ]
     .iter()
     .any(|k| g.contains(k));
@@ -3972,14 +4495,8 @@ fn capture_visual_verify_frame(
 /// Computes exact screen coordinates of all 20 standard Windows 11 MS Paint palette swatches
 /// directly from `Color 1`, `Color 2`, and `Edit colors` UIA rects (works at any DPI / position).
 fn paint_palette_hint(snap: &UiSnapshot) -> Option<String> {
-    let c1 = snap
-        .nodes
-        .iter()
-        .find(|n| n.name.starts_with("Color 1"))?;
-    let c2 = snap
-        .nodes
-        .iter()
-        .find(|n| n.name.starts_with("Color 2"))?;
+    let c1 = snap.nodes.iter().find(|n| n.name.starts_with("Color 1"))?;
+    let c2 = snap.nodes.iter().find(|n| n.name.starts_with("Color 2"))?;
     let edit = snap
         .nodes
         .iter()
@@ -3996,11 +4513,27 @@ fn paint_palette_hint(snap: &UiSnapshot) -> Option<String> {
     let y1 = y2 - (c_dy * 0.56).round() as i32;
 
     const ROW1: [&str; 10] = [
-        "Black", "Gray", "DarkRed", "Red", "Orange", "Yellow", "Green", "Turquoise", "Indigo",
+        "Black",
+        "Gray",
+        "DarkRed",
+        "Red",
+        "Orange",
+        "Yellow",
+        "Green",
+        "Turquoise",
+        "Indigo",
         "Purple",
     ];
     const ROW2: [&str; 10] = [
-        "White", "LightGray", "Brown", "Rose", "Gold", "Cream", "Lime", "SkyBlue", "BlueGray",
+        "White",
+        "LightGray",
+        "Brown",
+        "Rose",
+        "Gold",
+        "Cream",
+        "Lime",
+        "SkyBlue",
+        "BlueGray",
         "Lavender",
     ];
 
@@ -4220,7 +4753,10 @@ pub(crate) fn is_chess_san_move(s: &str) -> bool {
     if t.len() < 2 || t.len() > 8 || t.contains(' ') {
         return false;
     }
-    if matches!(t, "O-O" | "O-O-O" | "O-O+" | "O-O#" | "O-O-O+" | "O-O-O#" | "0-0" | "0-0-0") {
+    if matches!(
+        t,
+        "O-O" | "O-O-O" | "O-O+" | "O-O#" | "O-O-O+" | "O-O-O#" | "0-0" | "0-0-0"
+    ) {
         return true;
     }
     let first = t.as_bytes()[0];
@@ -4288,7 +4824,11 @@ fn chess_live_game_state(snap: &UiSnapshot) -> String {
     }
 
     if pairs.is_empty() {
-        if !snap.nodes.iter().any(|n| n.name.trim() == "Starting Position") {
+        if !snap
+            .nodes
+            .iter()
+            .any(|n| n.name.trim() == "Starting Position")
+        {
             return "LIVE GAME STATE: No readable move list. Verify turn from the board.\n".into();
         }
         return "LIVE GAME STATE: New game (no moves yet) | WHITE TO MOVE NOW — play your opening move IMMEDIATELY!\n".into();
@@ -4316,7 +4856,9 @@ fn chess_live_game_state(snap: &UiSnapshot) -> String {
         .map(String::as_str)
         .unwrap_or("");
     if last_count == 0 {
-        return format!("LIVE GAME STATE: Incomplete row [{tail_str}]. Verify turn from the board.\n");
+        return format!(
+            "LIVE GAME STATE: Incomplete row [{tail_str}]. Verify turn from the board.\n"
+        );
     }
     if last_count == 2 {
         format!(
@@ -4361,7 +4903,12 @@ fn chess_board_hint(snap: &UiSnapshot) -> Option<String> {
 /// Dynamically computes Blender's 3D Viewport and Scripting Text Editor centers from the live
 /// Blender window rect so ANY 3D model can be generated in one fast native `bpy` sweep!
 fn blender_workspace_hint(snap: &UiSnapshot) -> Option<String> {
-    if !snap.window.process_name.to_ascii_lowercase().contains("blender") {
+    if !snap
+        .window
+        .process_name
+        .to_ascii_lowercase()
+        .contains("blender")
+    {
         return None;
     }
     let r = snap.window.rect;
@@ -4416,9 +4963,26 @@ fn is_canvas_app_snap(snap: &UiSnapshot) -> bool {
         .unwrap_or("")
         .to_ascii_lowercase();
     [
-        "excalidraw", "figma", "figjam", "tldraw", "miro", "canva", "whiteboard", "photopea",
-        "photoshop", "krita", "gimp", "mspaint", "paint", "blender", "draw.io", "diagrams.net",
-        "lucidchart", "illustrator", "chess.com", "lichess",
+        "excalidraw",
+        "figma",
+        "figjam",
+        "tldraw",
+        "miro",
+        "canva",
+        "whiteboard",
+        "photopea",
+        "photoshop",
+        "krita",
+        "gimp",
+        "mspaint",
+        "paint",
+        "blender",
+        "draw.io",
+        "diagrams.net",
+        "lucidchart",
+        "illustrator",
+        "chess.com",
+        "lichess",
     ]
     .iter()
     .any(|k| title.contains(k) || proc.contains(k) || doc_url.contains(k))
@@ -4432,8 +4996,21 @@ fn needs_canvas_vision(snap: &UiSnapshot, goal: &str, round: usize) -> bool {
     if round == 1 {
         let g = goal.to_ascii_lowercase();
         let spatial_goal = [
-            "draw ", "circle", "ellipse", "rectangle", "square", "arrow", "sketch", "diagram",
-            "donut", "torus", "cube", "mesh", "highlight", "annotate", "point to",
+            "draw ",
+            "circle",
+            "ellipse",
+            "rectangle",
+            "square",
+            "arrow",
+            "sketch",
+            "diagram",
+            "donut",
+            "torus",
+            "cube",
+            "mesh",
+            "highlight",
+            "annotate",
+            "point to",
         ]
         .iter()
         .any(|k| g.contains(k));
@@ -4470,11 +5047,16 @@ impl Progress {
         action.tool.hash(&mut h);
         action.args.hash(&mut h);
         let key = h.finish();
-        let passive = matches!(action.tool.as_str(), "wait" | "watch_dom" | "inspect" | "screenshot" | "snippet");
+        let passive = matches!(
+            action.tool.as_str(),
+            "wait" | "watch_dom" | "inspect" | "screenshot" | "snippet"
+        );
         if changed || (!passive && !self.recent.contains(&key)) {
             self.idle = 0;
         }
-        if self.recent.len() == 64 { self.recent.pop_front(); }
+        if self.recent.len() == 64 {
+            self.recent.pop_front();
+        }
         self.recent.push_back(key);
     }
 }
@@ -4484,11 +5066,23 @@ fn productive_tasks_continue_beyond_24_but_idle_plans_stop() {
     let mut progress = Progress::default();
     for i in 0..40 {
         assert!(!progress.stalled("organize"));
-        progress.observe(&PlannedStep { tool:"click".into(), args:serde_json::json!({"id":i}) }, false);
+        progress.observe(
+            &PlannedStep {
+                tool: "click".into(),
+                args: serde_json::json!({"id":i}),
+            },
+            false,
+        );
     }
     for _ in 0..3 {
         assert!(!progress.stalled("organize"));
-        progress.observe(&PlannedStep { tool:"inspect".into(), args:serde_json::json!({}) }, false);
+        progress.observe(
+            &PlannedStep {
+                tool: "inspect".into(),
+                args: serde_json::json!({}),
+            },
+            false,
+        );
     }
     assert!(progress.stalled("organize"));
     assert!(!progress.stalled("new request"));
@@ -4496,30 +5090,61 @@ fn productive_tasks_continue_beyond_24_but_idle_plans_stop() {
 
 // Display only the short user-facing action plan in the response envelope.
 fn public_plan(raw: &str) -> Option<String> {
-    let fields = raw.trim_start().strip_prefix('{')?.trim_start().strip_prefix("\"thought\"")?;
+    let fields = raw
+        .trim_start()
+        .strip_prefix('{')?
+        .trim_start()
+        .strip_prefix("\"thought\"")?;
     let value = fields.trim_start().strip_prefix(':')?.trim_start();
-    let plan = serde_json::Deserializer::from_str(value).into_iter::<String>().next()?.ok()?;
+    let plan = serde_json::Deserializer::from_str(value)
+        .into_iter::<String>()
+        .next()?
+        .ok()?;
     (!plan.trim().is_empty()).then(|| plan.trim().chars().take(240).collect())
 }
 
 fn ready_reply(raw: &str) -> bool {
-    raw.trim().eq_ignore_ascii_case("READY") ||
-        matches!(extract_decision(raw), Ok(AgentDecision::Done { summary, .. }) if summary.trim().eq_ignore_ascii_case("READY"))
+    raw.trim().eq_ignore_ascii_case("READY")
+        || matches!(extract_decision(raw), Ok(AgentDecision::Done { summary, .. }) if summary.trim().eq_ignore_ascii_case("READY"))
 }
 
 #[cfg(test)]
 fn model_error(raw: &str, model: &str) -> String {
-    if let Some(quota) = provider_limit(raw, model) { return quota; }
+    if let Some(quota) = provider_limit(raw, model) {
+        return quota;
+    }
     let low = raw.to_ascii_lowercase();
-    if ["network is unreachable","connection refused","connection reset","dns error",
-        "failed to connect","error sending request","no such host","internet disconnected",
-        "network error","connection timed out"].iter().any(|e|low.contains(e)) {
+    if [
+        "network is unreachable",
+        "connection refused",
+        "connection reset",
+        "dns error",
+        "failed to connect",
+        "error sending request",
+        "no such host",
+        "internet disconnected",
+        "network error",
+        "connection timed out",
+    ]
+    .iter()
+    .any(|e| low.contains(e))
+    {
         return "Network connection weak or unavailable. Check your internet and retry.".into();
     }
     if low.contains("timeout") || low.contains("timed out") {
-        return "Model took too long. Check the connection or choose another model in Settings.".into();
+        return "Model took too long. Check the connection or choose another model in Settings."
+            .into();
     }
-    if ["unauthorized","sign in","not authenticated","401","invalid api key"].iter().any(|e|low.contains(e)) {
+    if [
+        "unauthorized",
+        "sign in",
+        "not authenticated",
+        "401",
+        "invalid api key",
+    ]
+    .iter()
+    .any(|e| low.contains(e))
+    {
         return format!("Sign in again for {model} in Settings.");
     }
     format!("{model} unavailable. Choose a working model in Settings.")
@@ -4527,23 +5152,47 @@ fn model_error(raw: &str, model: &str) -> String {
 
 fn provider_limit(raw: &str, provider: &str) -> Option<String> {
     let lower = raw.to_ascii_lowercase();
-    let label = if ["quota reached", "quota exceeded", "quota exhausted", "insufficient_quota",
-        "usage limit reached", "hit your usage limit", "exceeded your current quota"]
-        .iter().any(|p| lower.contains(p)) {
+    let label = if [
+        "quota reached",
+        "quota exceeded",
+        "quota exhausted",
+        "insufficient_quota",
+        "usage limit reached",
+        "hit your usage limit",
+        "exceeded your current quota",
+    ]
+    .iter()
+    .any(|p| lower.contains(p))
+    {
         "quota reached"
-    } else if ["rate limit reached", "rate limit exceeded", "rate_limit_exceeded",
-        "too many requests", "http 429"].iter().any(|p| lower.contains(p)) {
+    } else if [
+        "rate limit reached",
+        "rate limit exceeded",
+        "rate_limit_exceeded",
+        "too many requests",
+        "http 429",
+    ]
+    .iter()
+    .any(|p| lower.contains(p))
+    {
         "rate limited"
     } else {
         return None;
     };
-    let reset = lower.split_once("resets in ").and_then(|(_, s)| s.split_whitespace().next())
+    let reset = lower
+        .split_once("resets in ")
+        .and_then(|(_, s)| s.split_whitespace().next())
         .map(|s| s.trim_end_matches(['.', ',', '"']))
-        .filter(|s| s.len() <= 24 && s.starts_with(|c: char| c.is_ascii_digit())
-            && s.ends_with(['s', 'm', 'h', 'd'])
-            && s.chars().all(|c| c.is_ascii_digit() || "smhd".contains(c)));
+        .filter(|s| {
+            s.len() <= 24
+                && s.starts_with(|c: char| c.is_ascii_digit())
+                && s.ends_with(['s', 'm', 'h', 'd'])
+                && s.chars().all(|c| c.is_ascii_digit() || "smhd".contains(c))
+        });
     Some(match reset {
-        Some(delay) => format!("{provider} {label}. Resets in {delay}. Switch providers or retry later."),
+        Some(delay) => {
+            format!("{provider} {label}. Resets in {delay}. Switch providers or retry later.")
+        }
         None => format!("{provider} {label}. Switch providers or retry later."),
     })
 }
@@ -4564,14 +5213,25 @@ fn is_placeholder_done(summary: &str) -> bool {
 }
 
 fn drawing_request(goal: &str) -> bool {
-    goal.split(|c: char| !c.is_alphanumeric()).any(|word|
-        matches!(word.to_ascii_lowercase().as_str(), "draw" | "sketch" | "illustrate" | "drawing"))
+    goal.split(|c: char| !c.is_alphanumeric()).any(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "draw" | "sketch" | "illustrate" | "drawing"
+        )
+    })
 }
 
 fn missing_draw_tool(summary: &str) -> bool {
     let s = summary.to_ascii_lowercase().replace('’', "'");
-    ["can't draw", "cannot draw", "unable to draw", "no drawing tool", "can't access the canvas"]
-        .iter().any(|phrase| s.contains(phrase))
+    [
+        "can't draw",
+        "cannot draw",
+        "unable to draw",
+        "no drawing tool",
+        "can't access the canvas",
+    ]
+    .iter()
+    .any(|phrase| s.contains(phrase))
 }
 
 fn is_clarification_or_incomplete(summary: &str) -> bool {
@@ -4600,7 +5260,10 @@ mod tests {
         assert!(super::model_error("dns error", "Test").contains("Network"));
         assert!(!super::model_error("quota exceeded", "Test").contains("Network"));
         assert!(super::model_error("invalid model", "Test").contains("Settings"));
-        assert_eq!(super::public_plan(r#"{"thought":"Choose shapes","steps":["#).as_deref(),Some("Choose shapes"));
+        assert_eq!(
+            super::public_plan(r#"{"thought":"Choose shapes","steps":["#).as_deref(),
+            Some("Choose shapes")
+        );
         assert!(super::public_plan(r#"{"thought":"Choos"#).is_none());
     }
 
@@ -4609,14 +5272,17 @@ mod tests {
         assert!(super::drawing_request("Open paint? And draw a Lamborghini"));
         assert!(!super::drawing_request("Open the drawer"));
         assert!(super::is_clarification_or_incomplete(
-            "Paint is open, but I can’t draw on its canvas with the tools available in this session."));
+            "Paint is open, but I can’t draw on its canvas with the tools available in this session."
+        ));
     }
 
     #[test]
     fn quota_notices_keep_the_reset_time_and_drop_the_upsell() {
         let warning = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h13m56s.";
-        assert_eq!(super::provider_limit(warning, "Antigravity").unwrap(),
-            "Antigravity quota reached. Resets in 1h13m56s. Switch providers or retry later.");
+        assert_eq!(
+            super::provider_limit(warning, "Antigravity").unwrap(),
+            "Antigravity quota reached. Resets in 1h13m56s. Switch providers or retry later."
+        );
         assert!(super::provider_limit("HTTP 429 Too Many Requests", "API").is_some());
         assert!(super::provider_limit("invalid JSON", "API").is_none());
     }
@@ -4643,14 +5309,20 @@ mod tests {
     fn merges_multi_clause_voice_instructions_without_erasing_earlier_clauses() {
         let m1 = merge_voice_clauses("Niko Omilana", "And play his most popular video");
         let m2 = merge_voice_clauses(&m1, "And comment Good video.");
-        assert_eq!(m2, "Niko Omilana. And play his most popular video. And comment Good video.");
+        assert_eq!(
+            m2,
+            "Niko Omilana. And play his most popular video. And comment Good video."
+        );
         assert!(is_explicit_correction("Actually open Spotify instead"));
         assert!(!is_explicit_correction("And play his most popular video"));
     }
 
     #[test]
     fn join_voice_noun_phrase_across_silence() {
-        assert_eq!(super::merge_voice_clauses("Can you draw a", "car like a Lamborghini"), "Can you draw a car like a Lamborghini");
+        assert_eq!(
+            super::merge_voice_clauses("Can you draw a", "car like a Lamborghini"),
+            "Can you draw a car like a Lamborghini"
+        );
     }
 
     #[test]
@@ -4679,7 +5351,10 @@ mod tests {
             .in_session(10)
             .in_utterance(2);
         apply_cumulative_voice_update(&mut input, &mut prefix, &p2);
-        assert_eq!(input.text, "Open Google Docs. and type heading one what's up");
+        assert_eq!(
+            input.text,
+            "Open Google Docs. and type heading one what's up"
+        );
 
         // Explicit correction replaces cleanly
         let corr = SteerEvent::voice_final("Actually open YouTube instead.", 4)
@@ -4692,9 +5367,15 @@ mod tests {
 
     #[test]
     fn flags_clarification_questions_as_not_completed() {
-        assert!(is_clarification_or_incomplete("Your request ('Send') is incomplete — please specify who to send to."));
-        assert!(is_clarification_or_incomplete("What would you like me to write?"));
-        assert!(!is_clarification_or_incomplete("Typed and sent 'Who is this?' in WhatsApp."));
+        assert!(is_clarification_or_incomplete(
+            "Your request ('Send') is incomplete — please specify who to send to."
+        ));
+        assert!(is_clarification_or_incomplete(
+            "What would you like me to write?"
+        ));
+        assert!(!is_clarification_or_incomplete(
+            "Typed and sent 'Who is this?' in WhatsApp."
+        ));
     }
 
     #[test]
@@ -4727,7 +5408,11 @@ mod tests {
 
         snap.window.title = "Main: LinkedIn Feed".into();
         assert!(!needs_canvas_vision(&snap, "Scroll down", 1));
-        assert!(needs_canvas_vision(&snap, "Highlight the setup.exe file", 1));
+        assert!(needs_canvas_vision(
+            &snap,
+            "Highlight the setup.exe file",
+            1
+        ));
     }
 
     #[test]
@@ -4740,7 +5425,12 @@ mod tests {
             automation_id: String::new(),
             value: None,
             state: None,
-            rect: Rect { left: cx - 20, top: cy - 20, right: cx + 20, bottom: cy + 20 },
+            rect: Rect {
+                left: cx - 20,
+                top: cy - 20,
+                right: cx + 20,
+                bottom: cy + 20,
+            },
             actions: vec![],
             has_focus: false,
             is_enabled: true,
@@ -4768,7 +5458,12 @@ mod tests {
 
         // Any draw_strokes batch (even with trailing done!) MUST trigger visual verification
         assert!(is_visual_creation_batch(
-            &[step("click"), step("draw_strokes"), step("click"), step("done")],
+            &[
+                step("click"),
+                step("draw_strokes"),
+                step("click"),
+                step("done")
+            ],
             true,
             "Make a 3D house colored",
         ));
@@ -4808,8 +5503,12 @@ mod tests {
         assert!(is_continuous_until_stop_goal(
             "Text my friend Ali and hold a convo with him until I say stop"
         ));
-        assert!(is_continuous_until_stop_goal("Keep replying to him until I stop"));
-        assert!(is_continuous_until_stop_goal("Keep playing Krillion until I say stop"));
+        assert!(is_continuous_until_stop_goal(
+            "Keep replying to him until I stop"
+        ));
+        assert!(is_continuous_until_stop_goal(
+            "Keep playing Krillion until I say stop"
+        ));
         assert!(!is_continuous_until_stop_goal("Text Ali hey what's up"));
         assert!(is_placeholder_done("..."));
         assert!(is_placeholder_done("…"));
@@ -4825,15 +5524,17 @@ mod tests {
         };
 
         // Short 1-turn run pays zero background compaction overhead
-        assert!(build_precompaction_input(
-            None,
-            &[turn("Open WhatsApp", "Opened WhatsApp")],
-            1,
-            &["open_url: WhatsApp".into()],
-            1,
-            "Open WhatsApp",
-        )
-        .is_none());
+        assert!(
+            build_precompaction_input(
+                None,
+                &[turn("Open WhatsApp", "Opened WhatsApp")],
+                1,
+                &["open_url: WhatsApp".into()],
+                1,
+                "Open WhatsApp",
+            )
+            .is_none()
+        );
 
         // Long session builds compact digest across turns + actions
         let history = vec![
@@ -4848,7 +5549,8 @@ mod tests {
             "open_url: YouTube".into(),
             "draw_strokes: 2 boxes".into(),
         ];
-        let digest = build_precompaction_input(None, &history, 4, &actions, 4, "Color boxes").unwrap();
+        let digest =
+            build_precompaction_input(None, &history, 4, &actions, 4, "Color boxes").unwrap();
         assert!(digest.contains("Message Saim"));
         assert!(digest.contains("meeting at 8pm"));
 
@@ -4859,7 +5561,8 @@ mod tests {
             covered_actions: 2,
             elapsed_ms: 950,
         };
-        let rendered = format_session_memory_block(Some(&compacted), &history, 4, &actions, 4, true);
+        let rendered =
+            format_session_memory_block(Some(&compacted), &history, 4, &actions, 4, true);
         assert!(rendered.contains("[PRE-COMPACTED SESSION SUMMARY (through turn 2)]"));
         assert!(rendered.contains("meeting at 8pm"));
         assert!(rendered.contains("[RECENT TURNS SINCE COMPACTION]"));
@@ -4889,7 +5592,12 @@ mod tests {
             automation_id: String::new(),
             value: Some("https://www.chess.com/play/computer".into()),
             state: None,
-            rect: Rect { left: 470, top: 90, right: 3052, bottom: 1804 },
+            rect: Rect {
+                left: 470,
+                top: 90,
+                right: 3052,
+                bottom: 1804,
+            },
             actions: vec![],
             has_focus: false,
             is_enabled: true,
@@ -4903,7 +5611,12 @@ mod tests {
             automation_id: String::new(),
             value: None,
             state: None,
-            rect: Rect { left: 916, top: 222, right: 2004, bottom: 1310 },
+            rect: Rect {
+                left: 916,
+                top: 222,
+                right: 2004,
+                bottom: 1310,
+            },
             actions: vec![],
             has_focus: false,
             is_enabled: true,
@@ -4921,7 +5634,12 @@ mod tests {
         bl.window = WindowInfo {
             title: "Blender 5.3.1".into(),
             process_name: "blender.exe".into(),
-            rect: Rect { left: 0, top: 0, right: 3000, bottom: 1800 },
+            rect: Rect {
+                left: 0,
+                top: 0,
+                right: 3000,
+                bottom: 1800,
+            },
             ..Default::default()
         };
         let bh = blender_workspace_hint(&bl).unwrap();
@@ -4942,7 +5660,12 @@ mod tests {
             automation_id: String::new(),
             value: Some("https://excalidraw.com/".into()),
             state: None,
-            rect: Rect { left: 470, top: 90, right: 3050, bottom: 1800 },
+            rect: Rect {
+                left: 470,
+                top: 90,
+                right: 3050,
+                bottom: 1800,
+            },
             actions: vec![],
             has_focus: false,
             is_enabled: true,
@@ -5000,7 +5723,8 @@ mod tests {
         assert!(chess_live_game_state(&snap).contains("Incomplete row"));
         snap.nodes.clear();
 
-        snap.nodes.extend([txt("1."), txt("e4"), txt("c5"), txt("2."), txt("Bc4")]);
+        snap.nodes
+            .extend([txt("1."), txt("e4"), txt("c5"), txt("2."), txt("Bc4")]);
         assert!(chess_live_game_state(&snap).contains("White 'Bc4'"));
 
         snap.nodes.push(txt("Nc6"));
@@ -5026,7 +5750,10 @@ mod tests {
             "Checkmate the bot as fast as you can"
         ));
         assert!(!should_reject_premature_chess_done(&snap, "Open Chess.com"));
-        assert!(!should_reject_premature_chess_done(&snap, "Estimate window size"));
+        assert!(!should_reject_premature_chess_done(
+            &snap,
+            "Estimate window size"
+        ));
 
         snap.nodes.push(UiNode {
             id: "e50".into(),
@@ -5144,8 +5871,14 @@ fn should_reject_unexecuted_done(goal: &str, summary: &str) -> bool {
             return true;
         }
         if tok == "paint" {
-            let prev = i.checked_sub(1).and_then(|j| tokens.get(j).copied()).unwrap_or("");
-            if !matches!(prev, "open" | "launch" | "start" | "close" | "focus" | "ms" | "microsoft" | "in") {
+            let prev = i
+                .checked_sub(1)
+                .and_then(|j| tokens.get(j).copied())
+                .unwrap_or("");
+            if !matches!(
+                prev,
+                "open" | "launch" | "start" | "close" | "focus" | "ms" | "microsoft" | "in"
+            ) {
                 return true;
             }
         }
@@ -5186,7 +5919,12 @@ fn should_visually_verify_missing_claim(summary: &str) -> bool {
     .any(|p| low.contains(p))
 }
 
-fn retry_initial_turn(diag: &FailureDiagnosis, attempts: u8, round: usize, dispatched: usize) -> bool {
+fn retry_initial_turn(
+    diag: &FailureDiagnosis,
+    attempts: u8,
+    round: usize,
+    dispatched: usize,
+) -> bool {
     matches!(diag, FailureDiagnosis::Offline) && attempts < 3 && round == 1 && dispatched == 0
 }
 

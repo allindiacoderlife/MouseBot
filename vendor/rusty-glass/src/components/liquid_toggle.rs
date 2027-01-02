@@ -63,7 +63,8 @@ impl<'a, S: 'static> LiquidToggle<'a, S> {
         let known = format!("glass {}/{}", self.key, self.key);
         let at = if self.on { WAY } else { 0.0 };
         let calm = stage.env().reduced_motion;
-        let (lives, alive) = stage.grip(&known, |grip| grip.hold(at, [THUMB_H, THUMB_H + 2.0], calm));
+        let (lives, alive) =
+            stage.grip(&known, |grip| grip.hold(at, [THUMB_H, THUMB_H + 2.0], calm));
 
         let track_fill = if self.on {
             self.scheme.primary.alpha(0.82)

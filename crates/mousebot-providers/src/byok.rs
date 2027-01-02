@@ -1,11 +1,11 @@
 use crate::types::{TurnDelta, TurnRequest, TurnResponse};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use mousebot_core::{ByokConfig, ProviderKind, ReasoningEffort};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, Mutex, Notify};
+use tokio::sync::{Mutex, Notify, mpsc};
 
 const MAX_BYOK_HISTORY_TURNS: usize = 10;
 
@@ -80,7 +80,8 @@ impl WarmByokClient {
         let empty: Vec<(String, String)> = Vec::new();
         let (raw_text, _) = match kind {
             ProviderKind::OpenAiByok | ProviderKind::Ollama | ProviderKind::LlamaCpp => {
-                self.send_openai_compat(kind, byok, &req, &empty, None).await?
+                self.send_openai_compat(kind, byok, &req, &empty, None)
+                    .await?
             }
             ProviderKind::AnthropicByok => self.send_anthropic(byok, &req, &empty, None).await?,
             ProviderKind::GeminiByok => self.send_gemini(byok, &req, &empty, None).await?,
@@ -114,13 +115,16 @@ impl WarmByokClient {
         let fut = async {
             match kind {
                 ProviderKind::OpenAiByok | ProviderKind::Ollama | ProviderKind::LlamaCpp => {
-                    self.send_openai_compat(kind, byok, req, &history, delta_tx.as_ref()).await
+                    self.send_openai_compat(kind, byok, req, &history, delta_tx.as_ref())
+                        .await
                 }
                 ProviderKind::AnthropicByok => {
-                    self.send_anthropic(byok, req, &history, delta_tx.as_ref()).await
+                    self.send_anthropic(byok, req, &history, delta_tx.as_ref())
+                        .await
                 }
                 ProviderKind::GeminiByok => {
-                    self.send_gemini(byok, req, &history, delta_tx.as_ref()).await
+                    self.send_gemini(byok, req, &history, delta_tx.as_ref())
+                        .await
                 }
                 _ => Err(anyhow!("not a BYOK provider")),
             }
@@ -140,7 +144,11 @@ impl WarmByokClient {
             let compact_user = if req.images.is_empty() {
                 req.prompt.clone()
             } else {
-                format!("[{} screenshot(s) attached]\n{}", req.images.len(), req.prompt)
+                format!(
+                    "[{} screenshot(s) attached]\n{}",
+                    req.images.len(),
+                    req.prompt
+                )
             };
             entry.turns.push((compact_user, raw_text.clone()));
             if entry.turns.len() > MAX_BYOK_HISTORY_TURNS {
@@ -208,7 +216,11 @@ impl WarmByokClient {
         } else {
             let mut user_parts = vec![json!({ "type": "text", "text": req.prompt })];
             for img in &req.images {
-                let detail = if img.base64_data.len() <= 24_000 { "low" } else { "auto" };
+                let detail = if img.base64_data.len() <= 24_000 {
+                    "low"
+                } else {
+                    "auto"
+                };
                 user_parts.push(json!({
                     "type": "image_url",
                     "image_url": {
@@ -231,7 +243,10 @@ impl WarmByokClient {
             body["temperature"] = json!(0.1);
         }
 
-        let mut builder = self.http.post(format!("{}/chat/completions", base)).json(&body);
+        let mut builder = self
+            .http
+            .post(format!("{}/chat/completions", base))
+            .json(&body);
         if !key.is_empty() {
             builder = builder.bearer_auth(key);
         }
@@ -421,10 +436,7 @@ fn extract_error_detail(body: &str) -> String {
     }
     if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
         // Gemini streaming endpoints may wrap errors in a 1-element JSON array: `[{"error": {...}}]`.
-        let root = val
-            .as_array()
-            .and_then(|arr| arr.first())
-            .unwrap_or(&val);
+        let root = val.as_array().and_then(|arr| arr.first()).unwrap_or(&val);
         if let Some(err_obj) = root.get("error").and_then(|v| v.as_object()) {
             let mut parts: Vec<String> = Vec::new();
             for field in ["code", "type", "status", "message"] {
@@ -594,7 +606,11 @@ fn consume_sse_event(
                     if txt.is_empty() {
                         continue;
                     }
-                    if part.get("thought").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    if part
+                        .get("thought")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                    {
                         thoughts.push_str(txt);
                         if let Some(tx) = delta_tx {
                             let _ = tx.send(TurnDelta::Thought(txt.to_string()));
@@ -647,7 +663,13 @@ fn gemini_thinking_budget(model: &str, effort: ReasoningEffort) -> Option<u32> {
     }
     let is_flash = m.contains("flash") || m.contains("lite");
     Some(match effort {
-        ReasoningEffort::Low => if is_flash { 0 } else { 256 },
+        ReasoningEffort::Low => {
+            if is_flash {
+                0
+            } else {
+                256
+            }
+        }
         ReasoningEffort::Medium => 1024,
         ReasoningEffort::High => 4096,
         ReasoningEffort::XHigh => 8192,
@@ -882,16 +904,23 @@ mod tests {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut bytes = vec![0u8; 4096];
             let n = sock.read(&mut bytes).await.unwrap();
-            sock.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                .await
-                .unwrap();
+            sock.write_all(
+                b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
             let _ = sock.shutdown().await;
             // Closing with unread request bytes could reset the connection.
             let _ = sock.read_to_end(&mut Vec::new()).await;
             String::from_utf8_lossy(&bytes[..n]).to_string()
         });
         let err = WarmByokClient::new()
-            .send_turn(&ProviderKind::GeminiByok, &config(base.clone()), &request, None)
+            .send_turn(
+                &ProviderKind::GeminiByok,
+                &config(base.clone()),
+                &request,
+                None,
+            )
             .await
             .unwrap_err();
         let sent = server.await.unwrap();
@@ -903,7 +932,12 @@ mod tests {
 
         // The server is gone, so the connection itself fails.
         let err = WarmByokClient::new()
-            .send_turn(&ProviderKind::GeminiByok, &config(base.clone()), &request, None)
+            .send_turn(
+                &ProviderKind::GeminiByok,
+                &config(base.clone()),
+                &request,
+                None,
+            )
             .await
             .unwrap_err();
         assert!(!format!("{err:#} {err:?}").contains(KEY), "{err:#}");
@@ -922,10 +956,16 @@ mod tests {
             gemini_base_url: base,
             ..Default::default()
         };
-        let status = crate::test_byok_connection(&ProviderKind::GeminiByok, &cfg, "").await.unwrap();
+        let status = crate::test_byok_connection(&ProviderKind::GeminiByok, &cfg, "")
+            .await
+            .unwrap();
         assert!(status.contains("1 models visible"), "{status}");
         let reqs = srv.await.unwrap();
-        assert!(reqs[0].starts_with("GET /v1beta/models HTTP/1.1"), "{}", reqs[0]);
+        assert!(
+            reqs[0].starts_with("GET /v1beta/models HTTP/1.1"),
+            "{}",
+            reqs[0]
+        );
         assert!(reqs[0].contains("x-goog-api-key: AIza-test"), "{}", reqs[0]);
     }
 
@@ -934,14 +974,23 @@ mod tests {
     async fn sse_keeps_characters_split_across_network_chunks() {
         let expected = "café 日本語 🚀";
         let events = [
-            (ProviderKind::OpenAiByok, json!({"choices": [{"delta": {"content": expected}}]})),
-            (ProviderKind::AnthropicByok, json!({
-                "type": "content_block_delta",
-                "delta": {"type": "text_delta", "text": expected}
-            })),
-            (ProviderKind::GeminiByok, json!({
-                "candidates": [{"content": {"parts": [{"text": expected}]}}]
-            })),
+            (
+                ProviderKind::OpenAiByok,
+                json!({"choices": [{"delta": {"content": expected}}]}),
+            ),
+            (
+                ProviderKind::AnthropicByok,
+                json!({
+                    "type": "content_block_delta",
+                    "delta": {"type": "text_delta", "text": expected}
+                }),
+            ),
+            (
+                ProviderKind::GeminiByok,
+                json!({
+                    "candidates": [{"content": {"parts": [{"text": expected}]}}]
+                }),
+            ),
         ];
         for (kind, event) in events {
             // The second form has no trailing newline, so it covers the end-of-stream path.
@@ -996,7 +1045,9 @@ mod tests {
 
     #[tokio::test]
     async fn byok_errors_preserve_provider_reason_for_diagnosis_and_redact_keys() {
-        use mousebot_core::{diagnose_provider_error, FailureDiagnosis, NetworkSnapshot, NetworkStatus};
+        use mousebot_core::{
+            FailureDiagnosis, NetworkSnapshot, NetworkStatus, diagnose_provider_error,
+        };
 
         let healthy = NetworkSnapshot {
             status: NetworkStatus::Healthy { rtt_ms: 25 },
@@ -1033,7 +1084,8 @@ mod tests {
             ),
         ];
 
-        for (kind, provider_name, status_line, body, secret, expected_diag, expected_hint) in cases {
+        for (kind, provider_name, status_line, body, secret, expected_diag, expected_hint) in cases
+        {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
             let status_owned = status_line.to_string();
@@ -1076,10 +1128,20 @@ mod tests {
             server.await.unwrap();
 
             let shown = format!("{err:#}");
-            assert!(!shown.contains(secret), "secret leaked for {provider_name}: {shown}");
-            let (diag, msg) = diagnose_provider_error(&shown, "test-model", provider_name, &healthy);
-            assert_eq!(diag, expected_diag, "wrong diagnosis for {provider_name} raw={shown} msg={msg}");
-            assert!(msg.contains(expected_hint), "unexpected msg for {provider_name}: {msg} (raw={shown})");
+            assert!(
+                !shown.contains(secret),
+                "secret leaked for {provider_name}: {shown}"
+            );
+            let (diag, msg) =
+                diagnose_provider_error(&shown, "test-model", provider_name, &healthy);
+            assert_eq!(
+                diag, expected_diag,
+                "wrong diagnosis for {provider_name} raw={shown} msg={msg}"
+            );
+            assert!(
+                msg.contains(expected_hint),
+                "unexpected msg for {provider_name}: {msg} (raw={shown})"
+            );
         }
     }
 }

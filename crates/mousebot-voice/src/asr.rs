@@ -62,7 +62,11 @@ impl<'a> TinyAsrSession<'a> {
 
     /// Flushes any remaining open words at the end of an utterance or recording.
     pub fn finish(mut self) -> Vec<AsrEvent> {
-        self.inner.finish().into_iter().filter_map(map_event).collect()
+        self.inner
+            .finish()
+            .into_iter()
+            .filter_map(map_event)
+            .collect()
     }
 }
 

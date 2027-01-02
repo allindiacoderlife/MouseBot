@@ -197,7 +197,10 @@ impl StreamingActionParser {
                     if let Some(end) = find_complete_json_object(rest) {
                         let slice = rest[..=end].trim().to_string();
                         let trailing = rest[end + 1..].trim();
-                        if !trailing.is_empty() && !trailing.starts_with('{') && !trailing.starts_with("```") {
+                        if !trailing.is_empty()
+                            && !trailing.starts_with('{')
+                            && !trailing.starts_with("```")
+                        {
                             self.failed = true;
                             out.push(StreamParseEvent::Rejected {
                                 reason: "unexpected trailing prose after JSON action".into(),
@@ -333,9 +336,8 @@ impl StreamingActionParser {
         };
 
         // Optional thought/plan-only JSONL header record (e.g. `{"thought":"..."}`)
-        let has_action_key = obj.contains_key("op")
-            || obj.contains_key("tool")
-            || obj.contains_key("done");
+        let has_action_key =
+            obj.contains_key("op") || obj.contains_key("tool") || obj.contains_key("done");
         if let Some(th) = obj
             .get("thought")
             .or_else(|| obj.get("plan"))
@@ -515,13 +517,21 @@ pub fn validate_tool_schema(tool: &str, args: &Value) -> Result<(), String> {
     }
     match tool {
         "open_url" => {
-            let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let url = args
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
             if url.is_empty() {
                 return Err("open_url requires non-empty 'url'".into());
             }
         }
         "open_app" => {
-            let app = args.get("app").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let app = args
+                .get("app")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
             if app.is_empty() {
                 return Err("open_app requires non-empty 'app'".into());
             }
@@ -551,7 +561,11 @@ pub fn validate_tool_schema(tool: &str, args: &Value) -> Result<(), String> {
             }
         }
         "hold_key" => {
-            let key = args.get("key").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let key = args
+                .get("key")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
             if key.is_empty() {
                 return Err("hold_key requires non-empty 'key'".into());
             }
@@ -612,7 +626,8 @@ pub fn is_consequential_step(tool: &str, args: &Value) -> bool {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            enter && (name.contains("message") || name.contains("comment") || name.contains("reply"))
+            enter
+                && (name.contains("message") || name.contains("comment") || name.contains("reply"))
         }
         "hotkey" => {
             let keys = args
@@ -622,7 +637,12 @@ pub fn is_consequential_step(tool: &str, args: &Value) -> bool {
                 .to_ascii_lowercase();
             matches!(
                 keys.as_str(),
-                "ctrl+enter" | "shift+delete" | "cmd+enter" | "cmd+return" | "command+enter" | "cmd+option+delete"
+                "ctrl+enter"
+                    | "shift+delete"
+                    | "cmd+enter"
+                    | "cmd+return"
+                    | "command+enter"
+                    | "cmd+option+delete"
             )
         }
         _ => false,
@@ -684,9 +704,11 @@ mod tests {
     #[test]
     fn streams_strict_jsonl_records_across_split_chunks_and_normalizes_wait_for() {
         let mut parser = StreamingActionParser::new();
-        assert!(parser
-            .push_chunk("{\"seq\":1,\"op\":\"open_url\",\"url\":\"https://www.you")
-            .is_empty());
+        assert!(
+            parser
+                .push_chunk("{\"seq\":1,\"op\":\"open_url\",\"url\":\"https://www.you")
+                .is_empty()
+        );
         let ev1 = parser.push_chunk("tube.com/\"}\n{\"seq\":2,\"op\":\"wait_for\",\"role\":");
         assert_eq!(ev1.len(), 1);
         match &ev1[0] {
@@ -718,8 +740,13 @@ mod tests {
     fn streams_individual_steps_from_envelope_array_before_response_completes() {
         let mut parser = StreamingActionParser::new();
         let e1 = parser.push_chunk(r#"{"thought":"Open YouTube","steps":[{"tool":"open_url","args":{"url":"https://www.youtube.com/"}}"#);
-        assert!(e1.iter().any(|e| matches!(e, StreamParseEvent::Thought(t) if t == "Open YouTube")));
-        assert!(e1.iter().any(|e| matches!(e, StreamParseEvent::Action(a) if a.seq == 1 && a.step.tool == "open_url")));
+        assert!(
+            e1.iter()
+                .any(|e| matches!(e, StreamParseEvent::Thought(t) if t == "Open YouTube"))
+        );
+        assert!(e1.iter().any(
+            |e| matches!(e, StreamParseEvent::Action(a) if a.seq == 1 && a.step.tool == "open_url")
+        ));
 
         // Second step arrives incrementally before the array even closes!
         let e2 = parser.push_chunk(r#",{"tool":"click","args":{"name":"Send"}}"#);
@@ -727,13 +754,18 @@ mod tests {
         match &e2[0] {
             StreamParseEvent::Action(a) => {
                 assert_eq!(a.seq, 2);
-                assert!(a.is_consequential, "clicking Send must be flagged consequential");
+                assert!(
+                    a.is_consequential,
+                    "clicking Send must be flagged consequential"
+                );
             }
             other => panic!("unexpected: {other:?}"),
         }
 
         let e3 = parser.push_chunk(r#",{"tool":"done","args":{"summary":"All set"}}]}"#);
-        assert!(matches!(e3.as_slice(), [StreamParseEvent::Done { seq: 3, summary }] if summary == "All set"));
+        assert!(
+            matches!(e3.as_slice(), [StreamParseEvent::Done { seq: 3, summary }] if summary == "All set")
+        );
     }
 
     #[test]
@@ -746,27 +778,42 @@ mod tests {
             1
         );
         let dup = p1.push_chunk("{\"seq\":1,\"op\":\"open_app\",\"app\":\"calc\"}\n");
-        assert!(matches!(dup.as_slice(), [StreamParseEvent::Rejected { .. }]));
+        assert!(matches!(
+            dup.as_slice(),
+            [StreamParseEvent::Rejected { .. }]
+        ));
         assert!(p1.has_failed());
 
         // Disallowed shell op
         let mut p2 = StreamingActionParser::new();
         let bad = p2.push_chunk("{\"seq\":1,\"op\":\"run_shell\",\"cmd\":\"rm -rf /\"}\n");
-        assert!(matches!(bad.as_slice(), [StreamParseEvent::Rejected { .. }]));
+        assert!(matches!(
+            bad.as_slice(),
+            [StreamParseEvent::Rejected { .. }]
+        ));
 
         // Trailing prose after done
         let mut p3 = StreamingActionParser::new();
         let done = p3.push_chunk("{\"seq\":1,\"done\":\"Finished\"}\n");
         assert!(matches!(done.as_slice(), [StreamParseEvent::Done { .. }]));
         let prose = p3.push_chunk("Hope that helps!");
-        assert!(matches!(prose.as_slice(), [StreamParseEvent::Rejected { .. }]));
+        assert!(matches!(
+            prose.as_slice(),
+            [StreamParseEvent::Rejected { .. }]
+        ));
     }
 
     #[test]
     fn mac_send_and_delete_shortcuts_need_authorization() {
         for keys in ["cmd+enter", "Cmd+Return", "cmd+option+delete", "ctrl+enter"] {
-            assert!(is_consequential_step("hotkey", &serde_json::json!({"keys": keys})), "{keys}");
+            assert!(
+                is_consequential_step("hotkey", &serde_json::json!({"keys": keys})),
+                "{keys}"
+            );
         }
-        assert!(!is_consequential_step("hotkey", &serde_json::json!({"keys": "cmd+c"})));
+        assert!(!is_consequential_step(
+            "hotkey",
+            &serde_json::json!({"keys": "cmd+c"})
+        ));
     }
 }

@@ -1,6 +1,6 @@
 use crate::types::{ModelInfo, ProviderStatus};
 use mousebot_core::ProviderKind;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -39,7 +39,10 @@ pub fn clean_provider_env() -> HashMap<String, String> {
 
 /// Profile names are display-only. A generated UUID selects the same private
 /// CLI directory for sign-in, model discovery, account status, and inference.
-pub fn account_env(kind: &ProviderKind, id: Option<uuid::Uuid>) -> anyhow::Result<HashMap<String, String>> {
+pub fn account_env(
+    kind: &ProviderKind,
+    id: Option<uuid::Uuid>,
+) -> anyhow::Result<HashMap<String, String>> {
     let mut env = clean_provider_env();
     let Some(id) = id else { return Ok(env) };
     let var = match kind {
@@ -48,12 +51,25 @@ pub fn account_env(kind: &ProviderKind, id: Option<uuid::Uuid>) -> anyhow::Resul
         ProviderKind::Antigravity => "GEMINI_HOME",
         _ => anyhow::bail!("This CLI does not support separate account directories"),
     };
-    let dir = mousebot_core::AppConfig::config_path().with_file_name("accounts")
-        .join(kind.id()).join(id.to_string());
+    let dir = mousebot_core::AppConfig::config_path()
+        .with_file_name("accounts")
+        .join(kind.id())
+        .join(id.to_string());
     std::fs::create_dir_all(&dir)?;
-    env.retain(|name, _| ![var, "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "GOOGLE_API_KEY", "GEMINI_API_KEY"]
-        .iter().any(|key| name.eq_ignore_ascii_case(key)));
+    env.retain(|name, _| {
+        ![
+            var,
+            "OPENAI_API_KEY",
+            "CODEX_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "GOOGLE_API_KEY",
+            "GEMINI_API_KEY",
+        ]
+        .iter()
+        .any(|key| name.eq_ignore_ascii_case(key))
+    });
     env.insert(var.into(), dir.to_string_lossy().into_owned());
     if matches!(kind, ProviderKind::Antigravity) {
         env.insert("AGY_ACP_FORCE_FILE_STORAGE".into(), "1".into());
@@ -122,41 +138,186 @@ pub fn fallback_models(kind: &ProviderKind) -> Vec<ModelInfo> {
 
     match kind {
         ProviderKind::Antigravity => vec![
-            ModelInfo { id: "gemini-helium".into(), name: "Gemini Helium".into(), description: "Fast default".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gemini-4-neon".into(), name: "Gemini Neon".into(), description: "Balanced reasoning".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gemini-4-carbon".into(), name: "Gemini Carbon".into(), description: "Deep reasoning".into(), supported_efforts: effort_3() },
-            ModelInfo { id: "gemini-4-hydrogen".into(), name: "Gemini Hydrogen".into(), description: "Lightweight".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gemini-pro-orchestrator-neon".into(), name: "Orchestrator (Neon)".into(), description: "Multi-step orchestrator".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "gemini-pro-orchestrator".into(), name: "Orchestrator (Carbon)".into(), description: "Multi-step orchestrator".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-sonnet-5-6".into(), name: "Claude Sonnet 5.6".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-opus-5-6".into(), name: "Claude Opus 5.6".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-sonnet-5-5".into(), name: "Claude Sonnet 5.5".into(), description: "".into(), supported_efforts: effort_3() },
-            ModelInfo { id: "claude-opus-5-5".into(), name: "Claude Opus 5.5".into(), description: "".into(), supported_efforts: effort_3() },
+            ModelInfo {
+                id: "gemini-helium".into(),
+                name: "Gemini Helium".into(),
+                description: "Fast default".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gemini-4-neon".into(),
+                name: "Gemini Neon".into(),
+                description: "Balanced reasoning".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gemini-4-carbon".into(),
+                name: "Gemini Carbon".into(),
+                description: "Deep reasoning".into(),
+                supported_efforts: effort_3(),
+            },
+            ModelInfo {
+                id: "gemini-4-hydrogen".into(),
+                name: "Gemini Hydrogen".into(),
+                description: "Lightweight".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gemini-pro-orchestrator-neon".into(),
+                name: "Orchestrator (Neon)".into(),
+                description: "Multi-step orchestrator".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "gemini-pro-orchestrator".into(),
+                name: "Orchestrator (Carbon)".into(),
+                description: "Multi-step orchestrator".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-5-6".into(),
+                name: "Claude Sonnet 5.6".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-opus-5-6".into(),
+                name: "Claude Opus 5.6".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-5-5".into(),
+                name: "Claude Sonnet 5.5".into(),
+                description: "".into(),
+                supported_efforts: effort_3(),
+            },
+            ModelInfo {
+                id: "claude-opus-5-5".into(),
+                name: "Claude Opus 5.5".into(),
+                description: "".into(),
+                supported_efforts: effort_3(),
+            },
         ],
         ProviderKind::Codex => vec![
-            ModelInfo { id: "gpt-6.3-astra".into(), name: "GPT-6.3-Astra".into(), description: "Latest Codex flagship".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-6.2-astra".into(), name: "GPT-6.2-Astra".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-6.2-sol".into(), name: "GPT-6.2-Sol".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-6.1-terra".into(), name: "GPT-6.1 Terra".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-6.1-sol".into(), name: "GPT-6.1-Sol".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-6-astra".into(), name: "GPT-6-Astra".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-6-sol".into(), name: "GPT-6-Sol".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-6-luna".into(), name: "GPT-6-Luna".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "gpt-5.6-luna".into(), name: "GPT-5.6-Luna".into(), description: "".into(), supported_efforts: effort_4() },
+            ModelInfo {
+                id: "gpt-6.3-astra".into(),
+                name: "GPT-6.3-Astra".into(),
+                description: "Latest Codex flagship".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-6.2-astra".into(),
+                name: "GPT-6.2-Astra".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-6.2-sol".into(),
+                name: "GPT-6.2-Sol".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-6.1-terra".into(),
+                name: "GPT-6.1 Terra".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-6.1-sol".into(),
+                name: "GPT-6.1-Sol".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-6-astra".into(),
+                name: "GPT-6-Astra".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-6-sol".into(),
+                name: "GPT-6-Sol".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-6-luna".into(),
+                name: "GPT-6-Luna".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "gpt-5.6-luna".into(),
+                name: "GPT-5.6-Luna".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
         ],
         ProviderKind::Claude => vec![
-            ModelInfo { id: "claude-opus-5-6".into(), name: "Claude Opus 5.6".into(), description: "Flagship reasoning".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-sonnet-5-6".into(), name: "Claude Sonnet 5.6".into(), description: "Fast balanced flagship".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-fable-5-2".into(), name: "Claude Fable 5.2".into(), description: "Deep synthesis & agents".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-haiku-5-5".into(), name: "Claude Haiku 5.5".into(), description: "Ultra-fast low latency".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-opus-5-5".into(), name: "Claude Opus 5.5".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-sonnet-5-5".into(), name: "Claude Sonnet 5.5".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-fable-5-1".into(), name: "Claude Fable 5.1".into(), description: "".into(), supported_efforts: effort_4() },
-            ModelInfo { id: "claude-sonnet-4-6".into(), name: "Claude Sonnet 4.6".into(), description: "".into(), supported_efforts: effort_3() },
+            ModelInfo {
+                id: "claude-opus-5-6".into(),
+                name: "Claude Opus 5.6".into(),
+                description: "Flagship reasoning".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-5-6".into(),
+                name: "Claude Sonnet 5.6".into(),
+                description: "Fast balanced flagship".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-fable-5-2".into(),
+                name: "Claude Fable 5.2".into(),
+                description: "Deep synthesis & agents".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-haiku-5-5".into(),
+                name: "Claude Haiku 5.5".into(),
+                description: "Ultra-fast low latency".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-opus-5-5".into(),
+                name: "Claude Opus 5.5".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-5-5".into(),
+                name: "Claude Sonnet 5.5".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-fable-5-1".into(),
+                name: "Claude Fable 5.1".into(),
+                description: "".into(),
+                supported_efforts: effort_4(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-4-6".into(),
+                name: "Claude Sonnet 4.6".into(),
+                description: "".into(),
+                supported_efforts: effort_3(),
+            },
         ],
         ProviderKind::Cursor => vec![
-            ModelInfo { id: "auto".into(), name: "Auto".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "sonnet-4.5".into(), name: "Sonnet 4.5".into(), description: "".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "auto".into(),
+                name: "Auto".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "sonnet-4.5".into(),
+                name: "Sonnet 4.5".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
         ],
         ProviderKind::OpenCode => {
             let mut models: Vec<ModelInfo> = read_opencode_preferred_models()
@@ -170,9 +331,18 @@ pub fn fallback_models(kind: &ProviderKind) -> Vec<ModelInfo> {
                 })
                 .collect();
             for (id, name) in [
-                ("opencode/deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free"),
-                ("opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash (Go)"),
-                ("opencode-go/deepseek-v4.1-flash-fast", "DeepSeek V4.1 Flash Fast (Go)"),
+                (
+                    "opencode/deepseek-v4.1-flash-free",
+                    "DeepSeek V4.1 Flash Free",
+                ),
+                (
+                    "opencode-go/deepseek-v4.1-flash",
+                    "DeepSeek V4.1 Flash (Go)",
+                ),
+                (
+                    "opencode-go/deepseek-v4.1-flash-fast",
+                    "DeepSeek V4.1 Flash Fast (Go)",
+                ),
                 ("opencode/big-pickle", "Big Pickle"),
             ] {
                 if !models.iter().any(|m| m.id == id) {
@@ -187,48 +357,186 @@ pub fn fallback_models(kind: &ProviderKind) -> Vec<ModelInfo> {
             models
         }
         ProviderKind::Grok => vec![
-            ModelInfo { id: "grok-4.7".into(), name: "Grok 4.7".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "grok-4.6".into(), name: "Grok 4.6".into(), description: "".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "grok-4.7".into(),
+                name: "Grok 4.7".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "grok-4.6".into(),
+                name: "Grok 4.6".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
         ],
         ProviderKind::Kiro => vec![
-            ModelInfo { id: "auto".into(), name: "Auto".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-haiku-4.5".into(), name: "Claude Haiku 4.5".into(), description: "".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "auto".into(),
+                name: "Auto".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-haiku-4.5".into(),
+                name: "Claude Haiku 4.5".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
         ],
-        ProviderKind::Pi => vec![
-            ModelInfo { id: "default".into(), name: "Default".into(), description: "".into(), supported_efforts: effort_3() },
-        ],
+        ProviderKind::Pi => vec![ModelInfo {
+            id: "default".into(),
+            name: "Default".into(),
+            description: "".into(),
+            supported_efforts: effort_3(),
+        }],
         ProviderKind::OpenAiByok => vec![
-            ModelInfo { id: "gpt-5.4-mini".into(), name: "GPT-5.4 Mini".into(), description: "Fast multimodal".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "gpt-5.4".into(), name: "GPT-5.4".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "gpt-4.1-mini".into(), name: "GPT-4.1 Mini".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "gpt-4.1".into(), name: "GPT-4.1".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "gpt-4o-mini".into(), name: "GPT-4o Mini".into(), description: "".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "gpt-5.4-mini".into(),
+                name: "GPT-5.4 Mini".into(),
+                description: "Fast multimodal".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "gpt-5.4".into(),
+                name: "GPT-5.4".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "gpt-4.1-mini".into(),
+                name: "GPT-4.1 Mini".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "gpt-4.1".into(),
+                name: "GPT-4.1".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "gpt-4o-mini".into(),
+                name: "GPT-4o Mini".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
         ],
         ProviderKind::AnthropicByok => vec![
-            ModelInfo { id: "claude-opus-5-6".into(), name: "Claude Opus 5.6".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-sonnet-5-6".into(), name: "Claude Sonnet 5.6".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-fable-5-2".into(), name: "Claude Fable 5.2".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-haiku-5-5".into(), name: "Claude Haiku 5.5".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-opus-5-5".into(), name: "Claude Opus 5.5".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-sonnet-5-5".into(), name: "Claude Sonnet 5.5".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "claude-sonnet-4-6".into(), name: "Claude Sonnet 4.6".into(), description: "".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "claude-opus-5-6".into(),
+                name: "Claude Opus 5.6".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-5-6".into(),
+                name: "Claude Sonnet 5.6".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-fable-5-2".into(),
+                name: "Claude Fable 5.2".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-haiku-5-5".into(),
+                name: "Claude Haiku 5.5".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-opus-5-5".into(),
+                name: "Claude Opus 5.5".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-5-5".into(),
+                name: "Claude Sonnet 5.5".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "claude-sonnet-4-6".into(),
+                name: "Claude Sonnet 4.6".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
         ],
         ProviderKind::GeminiByok => vec![
-            ModelInfo { id: "gemini-2.5-flash".into(), name: "Gemini 2.5 Flash".into(), description: "".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "gemini-2.5-pro".into(), name: "Gemini 2.5 Pro".into(), description: "".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "gemini-2.5-flash".into(),
+                name: "Gemini 2.5 Flash".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "gemini-2.5-pro".into(),
+                name: "Gemini 2.5 Pro".into(),
+                description: "".into(),
+                supported_efforts: effort_none(),
+            },
         ],
         ProviderKind::Ollama => vec![
-            ModelInfo { id: "qwen3-vl:8b".into(), name: "Qwen3-VL 8B".into(), description: "Local vision model".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "qwen2.5-vl:7b".into(), name: "Qwen2.5-VL 7B".into(), description: "Local vision model".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "llama3.2-vision:11b".into(), name: "Llama 3.2 Vision 11B".into(), description: "Local vision model".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "llama3.2:latest".into(), name: "Llama 3.2".into(), description: "Fast local text".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "qwen2.5:7b".into(), name: "Qwen 2.5 7B".into(), description: "Local text".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "qwen3-vl:8b".into(),
+                name: "Qwen3-VL 8B".into(),
+                description: "Local vision model".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "qwen2.5-vl:7b".into(),
+                name: "Qwen2.5-VL 7B".into(),
+                description: "Local vision model".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "llama3.2-vision:11b".into(),
+                name: "Llama 3.2 Vision 11B".into(),
+                description: "Local vision model".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "llama3.2:latest".into(),
+                name: "Llama 3.2".into(),
+                description: "Fast local text".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "qwen2.5:7b".into(),
+                name: "Qwen 2.5 7B".into(),
+                description: "Local text".into(),
+                supported_efforts: effort_none(),
+            },
         ],
         ProviderKind::LlamaCpp => vec![
-            ModelInfo { id: "qwen3-vl-8b".into(), name: "Qwen3-VL 8B (GGUF)".into(), description: "llama-server vision".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "qwen2.5-vl-7b".into(), name: "Qwen2.5-VL 7B (GGUF)".into(), description: "llama-server vision".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "llama-3.2-vision".into(), name: "Llama 3.2 Vision (GGUF)".into(), description: "llama-server vision".into(), supported_efforts: effort_none() },
-            ModelInfo { id: "local-model".into(), name: "Active llama-server model".into(), description: "Default loaded GGUF".into(), supported_efforts: effort_none() },
+            ModelInfo {
+                id: "qwen3-vl-8b".into(),
+                name: "Qwen3-VL 8B (GGUF)".into(),
+                description: "llama-server vision".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "qwen2.5-vl-7b".into(),
+                name: "Qwen2.5-VL 7B (GGUF)".into(),
+                description: "llama-server vision".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "llama-3.2-vision".into(),
+                name: "Llama 3.2 Vision (GGUF)".into(),
+                description: "llama-server vision".into(),
+                supported_efforts: effort_none(),
+            },
+            ModelInfo {
+                id: "local-model".into(),
+                name: "Active llama-server model".into(),
+                description: "Default loaded GGUF".into(),
+                supported_efforts: effort_none(),
+            },
         ],
     }
 }
@@ -238,31 +546,49 @@ pub fn fallback_models(kind: &ProviderKind) -> Vec<ModelInfo> {
 /// Check the actual target before starting even a background model-discovery probe.
 fn windows_image(path: &Path) -> bool {
     use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
     let mut dos = [0u8; 64];
-    if file.read_exact(&mut dos).is_err() || &dos[..2] != b"MZ" { return false; }
+    if file.read_exact(&mut dos).is_err() || &dos[..2] != b"MZ" {
+        return false;
+    }
     let offset = u32::from_le_bytes(dos[60..64].try_into().unwrap());
     let mut signature = [0u8; 4];
-    offset >= 64 && file.seek(SeekFrom::Start(offset.into())).is_ok()
-        && file.read_exact(&mut signature).is_ok() && signature == *b"PE\0\0"
+    offset >= 64
+        && file.seek(SeekFrom::Start(offset.into())).is_ok()
+        && file.read_exact(&mut signature).is_ok()
+        && signature == *b"PE\0\0"
 }
 
 #[cfg(not(windows))]
 fn usable_candidate(_command: &str, path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    path.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 #[cfg(windows)]
 fn usable_candidate(command: &str, path: &Path) -> bool {
-    if !path.is_file() { return false; }
-    if !command.eq_ignore_ascii_case("opencode") { return true; }
+    if !path.is_file() {
+        return false;
+    }
+    if !command.eq_ignore_ascii_case("opencode") {
+        return true;
+    }
     let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("");
-    if ext.eq_ignore_ascii_case("exe") || ext.is_empty() { return windows_image(path); }
-    let Ok(script) = std::fs::read_to_string(path) else { return false };
+    if ext.eq_ignore_ascii_case("exe") || ext.is_empty() {
+        return windows_image(path);
+    }
+    let Ok(script) = std::fs::read_to_string(path) else {
+        return false;
+    };
     let script = script.to_ascii_lowercase().replace('/', "\\");
     let target = r"node_modules\@opencode\cli\bin\opencode.exe";
-    !script.contains(target) || path.parent().is_some_and(|dir| windows_image(&dir.join(target)))
+    !script.contains(target)
+        || path
+            .parent()
+            .is_some_and(|dir| windows_image(&dir.join(target)))
 }
 
 #[cfg(windows)]
@@ -287,7 +613,9 @@ fn resolve_winget_package(command: &str, packages: &Path) -> Option<PathBuf> {
         format!("{command}.exe"),
         format!("{command}-{}-pc-windows-msvc.exe", std::env::consts::ARCH),
     ];
-    std::fs::read_dir(packages).ok()?.flatten()
+    std::fs::read_dir(packages)
+        .ok()?
+        .flatten()
         .filter(|dir| dir.file_name().to_string_lossy().starts_with(&prefix))
         .flat_map(|dir| names.iter().map(move |name| dir.path().join(name)))
         .find(|path| usable_candidate(command, path))
@@ -326,13 +654,28 @@ fn install_dirs() -> Vec<PathBuf> {
 #[cfg(not(windows))]
 fn install_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()];
-    let Some(home) = mousebot_core::paths::home_dir() else { return dirs };
+    let Some(home) = mousebot_core::paths::home_dir() else {
+        return dirs;
+    };
     dirs.extend(
-        [".gemini/bin", ".local/bin", ".grok/bin", ".opencode/bin", ".bun/bin", ".volta/bin", ".npm-global/bin"]
-            .map(|dir| home.join(dir)),
+        [
+            ".gemini/bin",
+            ".local/bin",
+            ".grok/bin",
+            ".opencode/bin",
+            ".bun/bin",
+            ".volta/bin",
+            ".npm-global/bin",
+        ]
+        .map(|dir| home.join(dir)),
     );
     let nvm = std::fs::read_dir(home.join(".nvm/versions/node"));
-    dirs.extend(nvm.into_iter().flatten().flatten().map(|node| node.path().join("bin")));
+    dirs.extend(
+        nvm.into_iter()
+            .flatten()
+            .flatten()
+            .map(|node| node.path().join("bin")),
+    );
     dirs
 }
 
@@ -356,21 +699,28 @@ pub fn resolve_executable(command: &str) -> Option<PathBuf> {
 
     // WinGet portable packages installed without an alias
     #[cfg(windows)]
-    return [("LOCALAPPDATA", r"Microsoft\WinGet\Packages"), ("ProgramFiles", r"WinGet\Packages")]
-        .into_iter()
-        .find_map(|(root, packages)| {
-            let root = PathBuf::from(std::env::var_os(root).unwrap_or_default());
-            resolve_winget_package(command, &root.join(packages))
-        });
+    return [
+        ("LOCALAPPDATA", r"Microsoft\WinGet\Packages"),
+        ("ProgramFiles", r"WinGet\Packages"),
+    ]
+    .into_iter()
+    .find_map(|(root, packages)| {
+        let root = PathBuf::from(std::env::var_os(root).unwrap_or_default());
+        resolve_winget_package(command, &root.join(packages))
+    });
     #[cfg(not(windows))]
     None
 }
 
 pub async fn signed_in(kind: &ProviderKind, path: &Path, id: Option<uuid::Uuid>) -> Option<bool> {
-    login_info(kind,path,id).await.map(|v| v.0)
+    login_info(kind, path, id).await.map(|v| v.0)
 }
 
-pub async fn login_info(kind: &ProviderKind, path: &Path, id: Option<uuid::Uuid>) -> Option<(bool,Option<String>)> {
+pub async fn login_info(
+    kind: &ProviderKind,
+    path: &Path,
+    id: Option<uuid::Uuid>,
+) -> Option<(bool, Option<String>)> {
     let args: &[&str] = match kind {
         ProviderKind::Antigravity => &["login", "--status"],
         ProviderKind::Codex => &["login", "status"],
@@ -378,23 +728,40 @@ pub async fn login_info(kind: &ProviderKind, path: &Path, id: Option<uuid::Uuid>
         _ => return None,
     };
     let mut cmd = spawn_cli_command(path, args);
-    cmd.current_dir(std::env::temp_dir()).env_clear().envs(account_env(kind, id).ok()?)
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    cmd.current_dir(std::env::temp_dir())
+        .env_clear()
+        .envs(account_env(kind, id).ok()?)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
-    let out = tokio::time::timeout(Duration::from_secs(6), cmd.output()).await.ok()?.ok()?;
+    let out = tokio::time::timeout(Duration::from_secs(6), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
     match out.status.code() {
         Some(0) => {
             let email = if *kind == ProviderKind::Antigravity {
-                [&out.stdout,&out.stderr].into_iter().find_map(|bytes| {
+                [&out.stdout, &out.stderr].into_iter().find_map(|bytes| {
                     let text = String::from_utf8_lossy(bytes);
-                    let email = text.lines().find_map(|l| l.trim().strip_prefix("Signed in as "))?.split_whitespace().next()?;
-                    (email.contains('@') && email.len() <= 254 && !email.chars().any(char::is_control)).then(||email.to_owned())
+                    let email = text
+                        .lines()
+                        .find_map(|l| l.trim().strip_prefix("Signed in as "))?
+                        .split_whitespace()
+                        .next()?;
+                    (email.contains('@')
+                        && email.len() <= 254
+                        && !email.chars().any(char::is_control))
+                    .then(|| email.to_owned())
                 })
-            } else {None};
-            Some((true,email))
+            } else {
+                None
+            };
+            Some((true, email))
         }
-        Some(1) => Some((false,None)),
+        Some(1) => Some((false, None)),
         _ => None,
     }
 }
@@ -404,7 +771,11 @@ pub async fn discover_provider(kind: ProviderKind, live_discover: bool) -> Provi
     discover_account(kind, live_discover, id).await
 }
 
-async fn discover_account(kind: ProviderKind, live_discover: bool, id: Option<uuid::Uuid>) -> ProviderStatus {
+async fn discover_account(
+    kind: ProviderKind,
+    live_discover: bool,
+    id: Option<uuid::Uuid>,
+) -> ProviderStatus {
     let command = command_for_provider(&kind);
     let exe = resolve_executable(command);
     let installed = kind.is_byok() || exe.is_some();
@@ -413,17 +784,37 @@ async fn discover_account(kind: ProviderKind, live_discover: bool, id: Option<uu
         None => None,
     };
 
-    let signed_in = login.as_ref().map(|v|v.0);
+    let signed_in = login.as_ref().map(|v| v.0);
     let (supports_effort, effort_levels) = match kind {
-        ProviderKind::Antigravity => (true, vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()]),
-        ProviderKind::Codex => (true, vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()]),
-        ProviderKind::Claude => (true, vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()]),
-        ProviderKind::Grok => (true, vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()]),
-        ProviderKind::OpenCode | ProviderKind::Pi => (true, vec!["low".into(), "medium".into(), "high".into()]),
-        ProviderKind::OpenAiByok | ProviderKind::GeminiByok => (true, vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()]),
+        ProviderKind::Antigravity => (
+            true,
+            vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+        ),
+        ProviderKind::Codex => (
+            true,
+            vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+        ),
+        ProviderKind::Claude => (
+            true,
+            vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+        ),
+        ProviderKind::Grok => (
+            true,
+            vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+        ),
+        ProviderKind::OpenCode | ProviderKind::Pi => {
+            (true, vec!["low".into(), "medium".into(), "high".into()])
+        }
+        ProviderKind::OpenAiByok | ProviderKind::GeminiByok => (
+            true,
+            vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+        ),
         _ => (false, vec![]),
     };
-    let supports_vision = !matches!(kind, ProviderKind::Grok | ProviderKind::Kiro | ProviderKind::Pi);
+    let supports_vision = !matches!(
+        kind,
+        ProviderKind::Grok | ProviderKind::Kiro | ProviderKind::Pi
+    );
 
     let mut models = fallback_models(&kind);
     let mut source = "presets".to_string();
@@ -472,7 +863,7 @@ async fn discover_account(kind: ProviderKind, live_discover: bool, id: Option<uu
         executable_path: exe.map(|p| p.to_string_lossy().to_string()),
         installed,
         signed_in,
-        account_email: login.and_then(|v|v.1),
+        account_email: login.and_then(|v| v.1),
         login_command: login_command_for_provider(&kind).to_string(),
         protocol: protocol_for_provider(&kind).to_string(),
         supports_effort,
@@ -502,17 +893,26 @@ pub async fn probe_all_providers(live_discover: bool) -> Vec<ProviderStatus> {
     out
 }
 
-async fn probe_live_models(kind: &ProviderKind, exe: &Path, id: Option<uuid::Uuid>) -> Result<Option<Vec<ModelInfo>>, anyhow::Error> {
+async fn probe_live_models(
+    kind: &ProviderKind,
+    exe: &Path,
+    id: Option<uuid::Uuid>,
+) -> Result<Option<Vec<ModelInfo>>, anyhow::Error> {
     match kind {
-        ProviderKind::Antigravity | ProviderKind::OpenCode | ProviderKind::Cursor | ProviderKind::Kiro => {
-            probe_acp_models(kind, exe, id).await
-        }
+        ProviderKind::Antigravity
+        | ProviderKind::OpenCode
+        | ProviderKind::Cursor
+        | ProviderKind::Kiro => probe_acp_models(kind, exe, id).await,
         ProviderKind::Codex => probe_codex_models(exe, id).await,
         _ => Ok(None),
     }
 }
 
-async fn probe_acp_models(kind: &ProviderKind, exe: &Path, id: Option<uuid::Uuid>) -> Result<Option<Vec<ModelInfo>>, anyhow::Error> {
+async fn probe_acp_models(
+    kind: &ProviderKind,
+    exe: &Path,
+    id: Option<uuid::Uuid>,
+) -> Result<Option<Vec<ModelInfo>>, anyhow::Error> {
     let cwd = std::env::temp_dir();
     let mut cmd = spawn_cli_command(exe, &["acp"]);
     cmd.current_dir(&cwd)
@@ -605,7 +1005,10 @@ pub fn read_opencode_preferred_models_from(home: &Path) -> Vec<String> {
             for key in ["favorite", "recent"] {
                 if let Some(arr) = v.get(key).and_then(|a| a.as_array()) {
                     for item in arr {
-                        let pid = item.get("providerID").and_then(|s| s.as_str()).unwrap_or("");
+                        let pid = item
+                            .get("providerID")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("");
                         let mid = item.get("modelID").and_then(|s| s.as_str()).unwrap_or("");
                         if !pid.is_empty() && !mid.is_empty() {
                             push_unique(format!("{pid}/{mid}"));
@@ -625,7 +1028,10 @@ fn is_opencode_anonymous_free_model(id: &str) -> bool {
 
 /// Orders OpenCode ACP models so the user's own configured/recent models and connected
 /// non-free providers appear BEFORE anonymous rate-limited `opencode/*-free` models.
-pub fn prioritize_opencode_models(mut models: Vec<ModelInfo>, preferred: &[String]) -> Vec<ModelInfo> {
+pub fn prioritize_opencode_models(
+    mut models: Vec<ModelInfo>,
+    preferred: &[String],
+) -> Vec<ModelInfo> {
     models.sort_by_key(|m| {
         if let Some(pos) = preferred.iter().position(|p| p == &m.id) {
             (0usize, pos)
@@ -642,11 +1048,21 @@ pub fn parse_acp_session_models(sess: &Value) -> Vec<ModelInfo> {
     // 1. Collect per-base-model supported efforts from `models.availableModels`
     let mut efforts_by_base: HashMap<String, Vec<String>> = HashMap::new();
     let mut raw_models: Vec<(String, String, String)> = Vec::new();
-    if let Some(arr) = sess.pointer("/models/availableModels").and_then(|v| v.as_array()) {
+    if let Some(arr) = sess
+        .pointer("/models/availableModels")
+        .and_then(|v| v.as_array())
+    {
         for item in arr {
-            if let Some(id) = item.get("modelId").or_else(|| item.get("id")).and_then(|v| v.as_str()) {
+            if let Some(id) = item
+                .get("modelId")
+                .or_else(|| item.get("id"))
+                .and_then(|v| v.as_str())
+            {
                 let name = item.get("name").and_then(|v| v.as_str()).unwrap_or(id);
-                let desc = item.get("description").and_then(|v| v.as_str()).unwrap_or("");
+                let desc = item
+                    .get("description")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let (base, effort) = split_model_effort_suffix(id);
                 if let Some(eff) = effort {
                     let list = efforts_by_base.entry(base.to_string()).or_default();
@@ -706,9 +1122,15 @@ pub fn parse_acp_session_models(sess: &Value) -> Vec<ModelInfo> {
                 for opt in arr {
                     if let Some(id) = opt.get("value").and_then(|v| v.as_str()) {
                         let name = opt.get("name").and_then(|v| v.as_str()).unwrap_or(id);
-                        let desc = opt.get("description").and_then(|v| v.as_str()).unwrap_or("");
+                        let desc = opt
+                            .get("description")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
                         let mut effs = efforts_by_base.remove(id).unwrap_or_default();
-                        if effs.is_empty() && !global_efforts.is_empty() && !id.contains("orchestrator") {
+                        if effs.is_empty()
+                            && !global_efforts.is_empty()
+                            && !id.contains("orchestrator")
+                        {
                             effs = global_efforts.clone();
                         }
                         order_efforts(&mut effs);
@@ -770,7 +1192,10 @@ fn strip_effort_paren(name: &str) -> &str {
     name
 }
 
-async fn probe_codex_models(exe: &Path, id: Option<uuid::Uuid>) -> Result<Option<Vec<ModelInfo>>, anyhow::Error> {
+async fn probe_codex_models(
+    exe: &Path,
+    id: Option<uuid::Uuid>,
+) -> Result<Option<Vec<ModelInfo>>, anyhow::Error> {
     let cwd = std::env::temp_dir();
     let mut cmd = spawn_cli_command(exe, &["app-server", "--listen", "stdio://"]);
     cmd.current_dir(&cwd)
@@ -855,7 +1280,12 @@ pub fn spawn_cli_command(exe: &Path, args: &[&str]) -> Command {
     }
 }
 
-async fn send_rpc(stdin: &mut tokio::process::ChildStdin, id: u64, method: &str, params: Value) -> Result<(), anyhow::Error> {
+async fn send_rpc(
+    stdin: &mut tokio::process::ChildStdin,
+    id: u64,
+    method: &str,
+    params: Value,
+) -> Result<(), anyhow::Error> {
     let payload = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
     stdin.write_all(format!("{}\n", payload).as_bytes()).await?;
     stdin.flush().await?;
@@ -880,7 +1310,10 @@ async fn read_rpc_response(
             }
         }
     }
-    Err(anyhow::anyhow!("RPC stream closed before response {}", expected_id))
+    Err(anyhow::anyhow!(
+        "RPC stream closed before response {}",
+        expected_id
+    ))
 }
 
 async fn probe_local_openai_models(base: &str) -> anyhow::Result<Vec<ModelInfo>> {
@@ -922,8 +1355,15 @@ mod tests {
         std::fs::write(&file, "#!/bin/sh\n").unwrap();
         assert!(!super::usable_candidate("opencode", &file));
         assert!(!super::usable_candidate("opencode", &dir));
-        assert!(super::usable_candidate("opencode", &std::env::current_exe().unwrap()));
-        assert!(clean_provider_env()["PATH"].split(':').any(|d| d == "/opt/homebrew/bin"));
+        assert!(super::usable_candidate(
+            "opencode",
+            &std::env::current_exe().unwrap()
+        ));
+        assert!(
+            clean_provider_env()["PATH"]
+                .split(':')
+                .any(|d| d == "/opt/homebrew/bin")
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -934,11 +1374,18 @@ mod tests {
         let exe = dir.join(r"node_modules\@opencode\cli\bin\opencode.exe");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         let shim = dir.join("opencode.cmd");
-        std::fs::write(&shim, r#""%dp0%\node_modules\@opencode\cli\bin\opencode.exe" %*"#).unwrap();
+        std::fs::write(
+            &shim,
+            r#""%dp0%\node_modules\@opencode\cli\bin\opencode.exe" %*"#,
+        )
+        .unwrap();
         std::fs::write(&exe, "echo postinstall was not run").unwrap();
         assert!(!super::usable_candidate("opencode", &shim));
         assert!(!super::usable_candidate("opencode", &exe));
-        assert!(super::usable_candidate("opencode", &std::env::current_exe().unwrap()));
+        assert!(super::usable_candidate(
+            "opencode",
+            &std::env::current_exe().unwrap()
+        ));
         std::fs::remove_file(exe).unwrap();
         std::fs::remove_file(shim).unwrap();
     }
@@ -958,7 +1405,10 @@ mod tests {
         };
         add("OpenAI.CodexOther", "codex.exe");
         assert_eq!(resolve_winget_package("codex", &root), None);
-        let codex = add("OpenAI.Codex", &format!("codex-{}-pc-windows-msvc.exe", std::env::consts::ARCH));
+        let codex = add(
+            "OpenAI.Codex",
+            &format!("codex-{}-pc-windows-msvc.exe", std::env::consts::ARCH),
+        );
         let agy = add("Google.AntigravityCLI", "agy.exe");
         assert_eq!(resolve_winget_package("codex", &root), Some(codex));
         assert_eq!(resolve_winget_package("agy", &root), Some(agy));
@@ -969,7 +1419,9 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn install_dirs_includes_antigravity_bin() {
-        let Some(home) = mousebot_core::paths::home_dir() else { return };
+        let Some(home) = mousebot_core::paths::home_dir() else {
+            return;
+        };
         assert!(install_dirs().contains(&home.join(".gemini/bin")));
     }
 
@@ -1021,10 +1473,30 @@ mod tests {
         assert_eq!(pref, vec!["opencode-go/gpt-6-luna"]);
 
         let raw = vec![
-            ModelInfo { id: "opencode/big-pickle".into(), name: "Big Pickle".into(), description: "".into(), supported_efforts: vec![] },
-            ModelInfo { id: "opencode/deepseek-v4.1-flash-free".into(), name: "Free".into(), description: "".into(), supported_efforts: vec![] },
-            ModelInfo { id: "opencode-go/kimi-k3".into(), name: "Kimi".into(), description: "".into(), supported_efforts: vec![] },
-            ModelInfo { id: "opencode-go/gpt-6-luna".into(), name: "Luna".into(), description: "".into(), supported_efforts: vec![] },
+            ModelInfo {
+                id: "opencode/big-pickle".into(),
+                name: "Big Pickle".into(),
+                description: "".into(),
+                supported_efforts: vec![],
+            },
+            ModelInfo {
+                id: "opencode/deepseek-v4.1-flash-free".into(),
+                name: "Free".into(),
+                description: "".into(),
+                supported_efforts: vec![],
+            },
+            ModelInfo {
+                id: "opencode-go/kimi-k3".into(),
+                name: "Kimi".into(),
+                description: "".into(),
+                supported_efforts: vec![],
+            },
+            ModelInfo {
+                id: "opencode-go/gpt-6-luna".into(),
+                name: "Luna".into(),
+                description: "".into(),
+                supported_efforts: vec![],
+            },
         ];
         let sorted = prioritize_opencode_models(raw, &pref);
         assert_eq!(sorted[0].id, "opencode-go/gpt-6-luna");

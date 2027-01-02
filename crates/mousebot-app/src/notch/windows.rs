@@ -1,36 +1,37 @@
 //! Win32 layered window, tray icon and hotkey behind the notch.
 use super::*;
-use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-    ScreenToClient, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    BLENDFUNCTION, DIB_RGB_COLORS, SRCCOPY,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BitBlt,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC,
+    SRCCOPY, ScreenToClient, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey,
-    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, TME_LEAVE, TRACKMOUSEEVENT,
-    VK_ESCAPE, VK_RETURN, VK_SPACE,
+    GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+    RegisterHotKey, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    UnregisterHotKey, VK_ESCAPE, VK_RETURN, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowRect, IsWindow,
-    IsWindowVisible, KillTimer, LoadCursorW, LoadIconW, PostMessageW, PostQuitMessage,
-    RegisterClassW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer,
-    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, TrackPopupMenu, TranslateMessage,
-    UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW, HTCLIENT, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
-    IDC_IBEAM, IDC_SIZEALL, IDI_APPLICATION, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG,
-    SM_CXSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
-    SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA,
-    WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WM_ACTIVATE, WM_APP, WM_CHAR, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_NCHITTEST, WM_NULL, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    AppendMenuW, CS_HREDRAW, CS_VREDRAW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
+    GetWindowRect, HTCLIENT, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEALL,
+    IDI_APPLICATION, IsWindow, IsWindowVisible, KillTimer, LoadCursorW, LoadIconW, MA_NOACTIVATE,
+    MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetTimer,
+    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
+    UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WM_ACTIVATE, WM_APP, WM_CHAR,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST, WM_NULL, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WS_VISIBLE,
 };
+use windows::core::{PCWSTR, w};
 
 pub(super) type Window = HWND;
 
@@ -159,7 +160,15 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
             }
         }
 
-        let _ = SetWindowPos(hwnd, HWND_TOPMOST, init_x, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            init_x,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE,
+        );
         sync_visibility(hwnd, shared.config.read().hide_notch);
         add_tray_icon(hwnd);
         hwnd
@@ -168,7 +177,9 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     NOTCH_HWND.store(hwnd.0 as isize, Ordering::Release);
     if let Some(st) = state_slot().lock().as_mut() {
         let scale = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) } as f32 / 96.0;
-        st.scale = scale.clamp(1.0, 2.5).min((screen_w - 32) as f32 / EXP_W as f32);
+        st.scale = scale
+            .clamp(1.0, 2.5)
+            .min((screen_w - 32) as f32 / EXP_W as f32);
         st.last_screen_w = screen_w;
     }
     // Always-on low-frequency keepalive (1.5s, ~0% CPU) keeps the notch pinned HWND_TOPMOST
@@ -219,7 +230,10 @@ fn add_tray_icon(hwnd: HWND) {
         for (dst, src) in nid.szTip.iter_mut().zip(tip.encode_utf16()) {
             *dst = src;
         }
-        TRAY_READY.store(Shell_NotifyIconW(NIM_ADD, &nid).as_bool(), Ordering::Release);
+        TRAY_READY.store(
+            Shell_NotifyIconW(NIM_ADD, &nid).as_bool(),
+            Ordering::Release,
+        );
     }
 }
 
@@ -314,8 +328,10 @@ unsafe extern "system" fn notch_wnd_proc(
             if PROMPT_KEY_ACTIVE.swap(false, Ordering::AcqRel) {
                 let _ = unsafe { UnregisterHotKey(hwnd, HOTKEY_PROMPT_ID) };
             }
-            if unsafe { RegisterHotKey(hwnd, HOTKEY_PROMPT_ID, mods | MOD_NOREPEAT, lparam.0 as u32) }
-                .is_err()
+            if unsafe {
+                RegisterHotKey(hwnd, HOTKEY_PROMPT_ID, mods | MOD_NOREPEAT, lparam.0 as u32)
+            }
+            .is_err()
             {
                 return LRESULT(0);
             }
@@ -522,7 +538,9 @@ pub(super) fn ensure_timer(hwnd: HWND, st: &mut NotchWindowState, run: bool) {
 
 fn is_cursor_over_interactive(hwnd: HWND) -> bool {
     let guard = state_slot().lock();
-    let Some(st) = guard.as_ref() else { return false };
+    let Some(st) = guard.as_ref() else {
+        return false;
+    };
     if !st.expanded {
         return true;
     }
@@ -806,7 +824,13 @@ fn paint_glass_menu(st: &GlassMenuState) -> Option<Pixmap> {
 
     let body = rounded_rect(0.0, 0.0, w, h, 14.0 * st.scale)?;
     paint.set_color(Color::from_rgba8(24, 24, 26, 40));
-    frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+    frame.fill_path(
+        &body,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
     paint.set_color(Color::from_rgba8(255, 255, 255, 110));
     frame.stroke_path(
         &body,
@@ -820,8 +844,7 @@ fn paint_glass_menu(st: &GlassMenuState) -> Option<Pixmap> {
     );
 
     let tr = Transform::from_scale(st.scale, st.scale);
-    for (idx, ((_, label, checked, sep), (y0, y1))) in
-        st.items.iter().zip(rects.iter()).enumerate()
+    for (idx, ((_, label, checked, sep), (y0, y1))) in st.items.iter().zip(rects.iter()).enumerate()
     {
         if *sep {
             paint.set_color(Color::from_rgba8(255, 255, 255, 22));
@@ -833,9 +856,13 @@ fn paint_glass_menu(st: &GlassMenuState) -> Option<Pixmap> {
         let hov = st.hovered == Some(idx);
         if hov {
             paint.set_color(Color::from_rgba8(255, 255, 255, 30));
-            if let Some(pill) =
-                rounded_rect(MENU_PAD, *y0 + 1.0, MENU_W - MENU_PAD * 2.0, (y1 - y0) - 2.0, 8.0)
-            {
+            if let Some(pill) = rounded_rect(
+                MENU_PAD,
+                *y0 + 1.0,
+                MENU_W - MENU_PAD * 2.0,
+                (y1 - y0) - 2.0,
+                8.0,
+            ) {
                 frame.fill_path(&pill, &paint, FillRule::Winding, tr, None);
             }
         }
@@ -969,7 +996,11 @@ fn show_notch_context_menu(hwnd: HWND) {
         let guard = state_slot().lock();
         let Some(st) = guard.as_ref() else { return };
         let cfg = st.shared.config.read();
-        (cfg.notch_mode, st.scale.max(1.0), st.font_reg.or(st.font_bold))
+        (
+            cfg.notch_mode,
+            st.scale.max(1.0),
+            st.font_reg.or(st.font_bold),
+        )
     };
     let mode_lbl = match mode {
         mousebot_core::NotchMode::Compact => "Switch to Detailed HUD",
@@ -989,7 +1020,9 @@ fn show_notch_context_menu(hwnd: HWND) {
         scale,
         font,
     };
-    let Some(pix) = paint_glass_menu(&init_state) else { return };
+    let Some(pix) = paint_glass_menu(&init_state) else {
+        return;
+    };
     *glass_menu_slot().lock() = Some(init_state);
 
     let mut pt = POINT::default();
@@ -998,7 +1031,9 @@ fn show_notch_context_menu(hwnd: HWND) {
         let _ = GetCursorPos(&mut pt);
         let mx = pt.x.clamp(8, (screen_w - pix.width() as i32 - 8).max(8));
         let my = pt.y.max(8);
-        let Ok(hinstance) = GetModuleHandleW(None) else { return };
+        let Ok(hinstance) = GetModuleHandleW(None) else {
+            return;
+        };
         let cls = w!("MouseBotGlassMenuClass");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(glass_menu_proc),
@@ -1093,7 +1128,12 @@ fn gp_run_bounds() -> (f32, f32, f32, f32) {
 }
 
 fn gp_grip_bounds() -> (f32, f32, f32, f32) {
-    (GP_PAD + 4.0, GP_PAD + 4.0, GP_PAD + 40.0, GP_PAD + GP_H - 4.0)
+    (
+        GP_PAD + 4.0,
+        GP_PAD + 4.0,
+        GP_PAD + 40.0,
+        GP_PAD + GP_H - 4.0,
+    )
 }
 
 fn paint_glass_prompt(st: &GlassPromptState) -> Option<Pixmap> {
@@ -1137,7 +1177,13 @@ fn paint_glass_prompt(st: &GlassPromptState) -> Option<Pixmap> {
         tr,
         None,
     );
-    if let Some(inner_rim) = rounded_rect(GP_PAD + 1.5, GP_PAD + 1.5, GP_W - 3.0, GP_H - 3.0, (GP_H - 3.0) * 0.5) {
+    if let Some(inner_rim) = rounded_rect(
+        GP_PAD + 1.5,
+        GP_PAD + 1.5,
+        GP_W - 3.0,
+        GP_H - 3.0,
+        (GP_H - 3.0) * 0.5,
+    ) {
         paint.set_color(Color::from_rgba8(140, 200, 255, 36));
         frame.stroke_path(
             &inner_rim,
@@ -1222,13 +1268,16 @@ fn paint_glass_prompt(st: &GlassPromptState) -> Option<Pixmap> {
         let tpx = 13.5 * st.scale;
         let baseline = ((GP_PAD + GP_H * 0.5 + 4.6) * st.scale) as i32;
         if st.text.is_empty() {
-            let ph = truncate_head(
-                "Ask MouseBot… (Drag pill to move)",
+            let ph = truncate_head("Ask MouseBot… (Drag pill to move)", fr, tpx, max_w);
+            draw_text(
+                &mut frame,
                 fr,
+                &ph,
                 tpx,
-                max_w,
+                (tx * st.scale) as i32,
+                baseline,
+                (156, 166, 186),
             );
-            draw_text(&mut frame, fr, &ph, tpx, (tx * st.scale) as i32, baseline, (156, 166, 186));
             if st.caret_on {
                 paint.set_color(Color::from_rgba8(147, 197, 253, 240));
                 if let Some(c) = rounded_rect(tx, GP_PAD + 14.0, 1.5, GP_H - 28.0, 0.75) {
@@ -1238,7 +1287,15 @@ fn paint_glass_prompt(st: &GlassPromptState) -> Option<Pixmap> {
         } else {
             let shown = truncate_tail(&st.text, fr, tpx, max_w - 4.0 * st.scale);
             let tw = mousebot_cursor::typography::measure_text(&shown, tpx, Some(fr));
-            draw_text(&mut frame, fr, &shown, tpx, (tx * st.scale) as i32, baseline, (248, 250, 254));
+            draw_text(
+                &mut frame,
+                fr,
+                &shown,
+                tpx,
+                (tx * st.scale) as i32,
+                baseline,
+                (248, 250, 254),
+            );
             if st.caret_on {
                 paint.set_color(Color::from_rgba8(147, 197, 253, 245));
                 let cx = tx + tw / st.scale + 1.5;
@@ -1276,7 +1333,11 @@ unsafe extern "system" fn quick_prompt_proc(
                 }
             };
             if let Some(p) = pix {
-                let pos = glass_prompt_slot().lock().as_ref().map(|s| s.win_pos).unwrap_or((0, 0));
+                let pos = glass_prompt_slot()
+                    .lock()
+                    .as_ref()
+                    .map(|s| s.win_pos)
+                    .unwrap_or((0, 0));
                 present_layered_glass(hwnd, pos.0, pos.1, &p, 10, 22, 34);
             }
             LRESULT(0)
@@ -1319,7 +1380,11 @@ unsafe extern "system" fn quick_prompt_proc(
                     let _ = unsafe { SetWindowPos(hwnd, HWND_TOPMOST, nx, ny, 0, 0, SWP_NOSIZE) };
                 }
             } else if let Some(p) = pix {
-                let pos = glass_prompt_slot().lock().as_ref().map(|s| s.win_pos).unwrap_or((0, 0));
+                let pos = glass_prompt_slot()
+                    .lock()
+                    .as_ref()
+                    .map(|s| s.win_pos)
+                    .unwrap_or((0, 0));
                 present_layered(hwnd, pos.0, pos.1, &p);
             }
             LRESULT(0)
@@ -1337,7 +1402,10 @@ unsafe extern "system" fn quick_prompt_proc(
                     let (rx0, ry0, rx1, ry1) = gp_run_bounds();
                     if lx >= rx0 && lx <= rx1 && ly >= ry0 && ly <= ry1 {
                         submit_now = true;
-                    } else if lx <= GP_PAD + 42.0 || ly <= GP_PAD + 10.0 || ly >= GP_PAD + GP_H - 10.0 {
+                    } else if lx <= GP_PAD + 42.0
+                        || ly <= GP_PAD + 10.0
+                        || ly >= GP_PAD + GP_H - 10.0
+                    {
                         let mut pt = POINT::default();
                         let _ = unsafe { GetCursorPos(&mut pt) };
                         st.dragging = true;
@@ -1438,7 +1506,11 @@ unsafe extern "system" fn quick_prompt_proc(
                             }
                         };
                         if let Some(p) = pix {
-                            let pos = glass_prompt_slot().lock().as_ref().map(|s| s.win_pos).unwrap_or((0, 0));
+                            let pos = glass_prompt_slot()
+                                .lock()
+                                .as_ref()
+                                .map(|s| s.win_pos)
+                                .unwrap_or((0, 0));
                             present_layered_glass(hwnd, pos.0, pos.1, &p, 10, 22, 34);
                         }
                     }
@@ -1466,7 +1538,11 @@ unsafe extern "system" fn quick_prompt_proc(
                 }
             };
             if let Some(p) = pix {
-                let pos = glass_prompt_slot().lock().as_ref().map(|s| s.win_pos).unwrap_or((0, 0));
+                let pos = glass_prompt_slot()
+                    .lock()
+                    .as_ref()
+                    .map(|s| s.win_pos)
+                    .unwrap_or((0, 0));
                 present_layered_glass(hwnd, pos.0, pos.1, &p, 10, 22, 34);
             }
             LRESULT(0)
@@ -1527,7 +1603,9 @@ pub(super) fn open_quick_prompt(hwnd: Window) {
         submitted: None,
         caret_on: true,
     };
-    let Some(pix) = paint_glass_prompt(&init) else { return };
+    let Some(pix) = paint_glass_prompt(&init) else {
+        return;
+    };
     *glass_prompt_slot().lock() = Some(init);
 
     unsafe {
@@ -1619,7 +1697,10 @@ fn present_layered(hwnd: HWND, screen_x: i32, screen_y: i32, pixmap: &Pixmap) {
             d[3] = s[3];
         }
         let old = SelectObject(mem_dc, hbmp);
-        let dst_pt = POINT { x: screen_x, y: screen_y };
+        let dst_pt = POINT {
+            x: screen_x,
+            y: screen_y,
+        };
         let size = SIZE { cx: w, cy: h };
         let src_pt = POINT { x: 0, y: 0 };
         let blend = BLENDFUNCTION {
@@ -1680,7 +1761,7 @@ fn parse_hotkey(spec: &str) -> Result<(HOT_KEY_MODIFIERS, u32)> {
                     _ => {
                         return Err(anyhow!(
                             "Use Ctrl, Shift or Alt with Space, a letter, number or function key"
-                        ))
+                        ));
                     }
                 });
                 continue;
@@ -1744,9 +1825,20 @@ pub fn rebind_quick_prompt(previous: &str, requested: &str) -> Result<()> {
 
 #[test]
 fn validate_shortcuts_without_silent_fallbacks() {
-    assert_eq!(parse_hotkey(" Ctrl + alt + k ").unwrap(), (MOD_ALT | MOD_CONTROL, 75));
+    assert_eq!(
+        parse_hotkey(" Ctrl + alt + k ").unwrap(),
+        (MOD_ALT | MOD_CONTROL, 75)
+    );
     assert_eq!(parse_hotkey("Shift+F9").unwrap().1, 0x78);
-    for invalid in ["", "Alt", "A", "Alt+Shift+X+Y", "Ctrl+Ctrl+K", "Ctrl+F12", "Alt+Unknown"] {
+    for invalid in [
+        "",
+        "Alt",
+        "A",
+        "Alt+Shift+X+Y",
+        "Ctrl+Ctrl+K",
+        "Ctrl+F12",
+        "Alt+Unknown",
+    ] {
         assert!(parse_hotkey(invalid).is_err());
     }
 }
@@ -1775,7 +1867,10 @@ fn hidden_notch_window_stays_alive_and_can_be_shown_again() {
     assert!(!sync_visibility(hwnd, true), "already hidden at launch");
     assert!(sync_visibility(hwnd, false));
     assert!(visible());
-    assert!(!sync_visibility(hwnd, false), "no redraw when nothing changed");
+    assert!(
+        !sync_visibility(hwnd, false),
+        "no redraw when nothing changed"
+    );
     assert!(sync_visibility(hwnd, true));
     assert!(!visible());
     // The same window still exists, so its shortcuts and tray icon keep working.

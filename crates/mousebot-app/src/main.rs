@@ -1,36 +1,36 @@
-mod dependencies;
-mod updates;
-mod package;
 mod art;
-mod confirm;
-mod connect;
-mod install;
 mod companion;
 #[cfg(windows)]
 mod companion_gpui;
+mod confirm;
+mod connect;
+mod dependencies;
+mod install;
 mod instance;
 mod mcp;
 mod notch;
+mod package;
 mod startup;
+mod updates;
 
 use anyhow::Result;
+use clap::{Parser, Subcommand};
 use mousebot_agent::{
-    run_mousebot_arena, run_sandbox_deterministic_tests, run_sandbox_window_process, run_test_case,
-    AgentHarness, TestMode, ToolExecutor,
+    AgentHarness, TestMode, ToolExecutor, run_mousebot_arena, run_sandbox_deterministic_tests,
+    run_sandbox_window_process, run_test_case,
 };
 use mousebot_core::{
     AppConfig, NetworkMonitor, ProviderKind, ReasoningEffort, SteerEvent, SteerSignal, SteeringHub,
     TraceStore,
 };
 use mousebot_cursor::{AppCatalog, CursorAnimator};
-use mousebot_providers::{probe_all_providers, ProviderEngine};
+use mousebot_providers::{ProviderEngine, probe_all_providers};
 use mousebot_uia::{UiaEngine, UiaEventWatcher};
 use mousebot_voice::{TranscribeEngine, VoiceEngine};
-use clap::{Parser, Subcommand};
 use parking_lot::RwLock;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 #[derive(Parser)]
@@ -188,7 +188,9 @@ fn main() -> Result<()> {
         let path = std::env::current_exe()?;
         if package::is_setup(&path) {
             let result = package::setup(&path, true);
-            if let Err(e) = &result { package::report_error(e); }
+            if let Err(e) = &result {
+                package::report_error(e);
+            }
             return result;
         }
     }
@@ -198,7 +200,9 @@ fn main() -> Result<()> {
         // Keep CLI output and any terminal the user actually launched from.
         use windows::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
         unsafe {
-            if GetConsoleProcessList(&mut [0; 2]) == 1 { let _ = FreeConsole(); }
+            if GetConsoleProcessList(&mut [0; 2]) == 1 {
+                let _ = FreeConsole();
+            }
         }
     }
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -216,16 +220,19 @@ fn main() -> Result<()> {
             steer_after,
             steer_delay_ms,
             trace_out,
-        } => run_desktop_task(&rt, run_cli_task(
-            goal,
-            provider,
-            model,
-            effort,
-            no_cursor,
-            steer_after,
-            steer_delay_ms,
-            trace_out,
-        )),
+        } => run_desktop_task(
+            &rt,
+            run_cli_task(
+                goal,
+                provider,
+                model,
+                effort,
+                no_cursor,
+                steer_after,
+                steer_delay_ms,
+                trace_out,
+            ),
+        ),
         Commands::UiaDump { max_nodes } => rt.block_on(run_uia_dump(max_nodes)),
         Commands::Providers { discover } => rt.block_on(run_providers_probe(discover)),
         Commands::TestStt { wav, model } => run_test_stt(wav, model),
@@ -242,7 +249,10 @@ fn main() -> Result<()> {
         Commands::Arena { trials, live } => {
             let report = run_mousebot_arena(trials);
             println!("{}", report.to_markdown());
-            anyhow::ensure!(report.all_gates_passed, "One or more Dive Arena gates failed");
+            anyhow::ensure!(
+                report.all_gates_passed,
+                "One or more Dive Arena gates failed"
+            );
             if live {
                 println!("\n## Dive Arena Live Win32 Sandbox Fixtures\n");
                 let uia = UiaEngine::start()?;
@@ -269,7 +279,10 @@ fn main() -> Result<()> {
                         all_ok = false;
                     }
                 }
-                anyhow::ensure!(all_ok, "One or more live Win32 sandbox fixture tests failed");
+                anyhow::ensure!(
+                    all_ok,
+                    "One or more live Win32 sandbox fixture tests failed"
+                );
             }
             Ok(())
         }
@@ -286,7 +299,9 @@ fn main() -> Result<()> {
             Ok(())
         }),
         Commands::UiaHelper => rt.block_on(mousebot_uia::run_uia_helper_stdio()),
-        Commands::SandboxWindow { state_file } => run_sandbox_window_process(Path::new(&state_file)),
+        Commands::SandboxWindow { state_file } => {
+            run_sandbox_window_process(Path::new(&state_file))
+        }
         Commands::Mcp { http } => match http {
             Some(addr) => rt.block_on(mcp::run_http_server(&addr)),
             None => rt.block_on(mcp::run_stdio_server()),
@@ -299,19 +314,33 @@ fn main() -> Result<()> {
             println!("MOUSEBOT_RELEASE_PUBKEY={pub_hex}");
             Ok(())
         }
-        Commands::SignRelease { key, tag, file, out } => {
+        Commands::SignRelease {
+            key,
+            tag,
+            file,
+            out,
+        } => {
             let (sig_path, sha) = updates::sign_release_file(
                 Path::new(&key),
                 &tag,
                 Path::new(&file),
                 out.as_deref().map(Path::new),
             )?;
-            println!("Signed {} (sha256: {}) -> {}", file, sha, sig_path.display());
+            println!(
+                "Signed {} (sha256: {}) -> {}",
+                file,
+                sha,
+                sig_path.display()
+            );
             Ok(())
         }
         Commands::Snap { out, tab } => {
-            if tab == "notch" { return notch::preview(&out); }
-            if tab == "annotations" { return mousebot_cursor::annotate::preview(&out); }
+            if tab == "notch" {
+                return notch::preview(&out);
+            }
+            if tab == "annotations" {
+                return mousebot_cursor::annotate::preview(&out);
+            }
             let t = match tab.to_ascii_lowercase().as_str() {
                 "models" => companion::ActiveTab::Models,
                 "tests" => companion::ActiveTab::Tests,
@@ -325,7 +354,10 @@ fn main() -> Result<()> {
 }
 
 #[cfg(windows)]
-fn run_desktop_task(rt: &tokio::runtime::Runtime, task: impl Future<Output = Result<()>>) -> Result<()> {
+fn run_desktop_task(
+    rt: &tokio::runtime::Runtime,
+    task: impl Future<Output = Result<()>>,
+) -> Result<()> {
     rt.block_on(task)
 }
 
@@ -336,9 +368,15 @@ fn run_desktop_task(
     task: impl Future<Output = Result<()>> + Send + 'static,
 ) -> Result<()> {
     use objc2_core_foundation::CFRunLoop;
-    anyhow::ensure!(mousebot_uia::ax::request_access(), "{}", mousebot_uia::ax::ACCESS_HELP);
+    anyhow::ensure!(
+        mousebot_uia::ax::request_access(),
+        "{}",
+        mousebot_uia::ax::ACCESS_HELP
+    );
     if !mousebot_cursor::screenshot::request_screen_recording() {
-        tracing::warn!("Screen Recording is off, so screenshots will fail. Enable it in System Settings > Privacy & Security.");
+        tracing::warn!(
+            "Screen Recording is off, so screenshots will fail. Enable it in System Settings > Privacy & Security."
+        );
     }
     let mtm = objc2::MainThreadMarker::new().expect("called from main");
     objc2_app_kit::NSApplication::sharedApplication(mtm)
@@ -347,7 +385,9 @@ fn run_desktop_task(
     let waiter = rt.spawn(async move {
         let result = task.await;
         mousebot_cursor::panel::on_main(|_| {
-            if let Some(main) = CFRunLoop::main() { main.stop(); }
+            if let Some(main) = CFRunLoop::main() {
+                main.stop();
+            }
         });
         result
     });
@@ -416,11 +456,7 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
     if let Some(ref w) = watcher {
         harness = harness.with_dom_watch_flag(w.active_flag());
     }
-    let installed_names: Vec<String> = apps
-        .search(None, 200)
-        .into_iter()
-        .map(|a| a.name)
-        .collect();
+    let installed_names: Vec<String> = apps.search(None, 200).into_iter().map(|a| a.name).collect();
     voice.corrector().set_installed_apps(installed_names);
     let speech_corrector = voice.corrector().clone();
     harness = harness.with_context_sync(move |title, labels| {
@@ -440,7 +476,10 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
             )
             .await
         {
-            tracing::warn!("Background warm-up for {:?} skipped: {e:#}", warm_cfg.provider);
+            tracing::warn!(
+                "Background warm-up for {:?} skipped: {e:#}",
+                warm_cfg.provider
+            );
         } else {
             tracing::info!(
                 "Persistent warm session ready for {:?} ({})",
@@ -461,8 +500,12 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
             let mut interval = 30;
             let snapshot_cfg = net_cfg.read().clone();
             if snapshot_cfg.network_health_monitoring {
-                let snap = net_harness.refresh_network_status(&snapshot_cfg, false).await;
-                if snap.is_offline() { interval = 5; }
+                let snap = net_harness
+                    .refresh_network_status(&snapshot_cfg, false)
+                    .await;
+                if snap.is_offline() {
+                    interval = 5;
+                }
                 let badge = snap.notch_badge();
                 if badge != last_badge {
                     last_badge = badge;
@@ -499,13 +542,18 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 _ => continue,
             };
-            if runner.status().running { continue; }
+            if runner.status().running {
+                continue;
+            }
             if new_session_bg.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 active_session = None;
             }
             notch::wake();
             let config = settings.read().clone();
-            match runner.run_with_events(ev, config, None, active_session.as_ref(), &mut events).await {
+            match runner
+                .run_with_events(ev, config, None, active_session.as_ref(), &mut events)
+                .await
+            {
                 Ok(outcome) => {
                     active_session = Some(outcome);
                     notch::wake();
@@ -550,7 +598,9 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
     voice.shutdown();
     rt.block_on(providers.shutdown_all());
     let result = updates::finish();
-    if let Err(e) = &result { package::report_error(e); }
+    if let Err(e) = &result {
+        package::report_error(e);
+    }
     result
 }
 
@@ -620,11 +670,20 @@ async fn run_cli_task(
                 format!("{} {}", initial_goal.trim(), extra_steer.trim())
             };
             let words = full.split_whitespace().count();
-            println!(">>> [SIMULATED 3-WORD MID-FLIGHT STEER @ {}ms]: \"{}\"", steer_delay_ms, full);
-            hub_s.send(SteerEvent::voice_final(full, words).in_session(session).in_utterance(1));
+            println!(
+                ">>> [SIMULATED 3-WORD MID-FLIGHT STEER @ {}ms]: \"{}\"",
+                steer_delay_ms, full
+            );
+            hub_s.send(
+                SteerEvent::voice_final(full, words)
+                    .in_session(session)
+                    .in_utterance(1),
+            );
         });
         let wc = goal.split_whitespace().count();
-        SteerEvent::voice_partial(&goal, &goal, wc).in_session(1).in_utterance(1)
+        SteerEvent::voice_partial(&goal, &goal, wc)
+            .in_session(1)
+            .in_utterance(1)
     } else {
         let wc = goal.split_whitespace().count();
         SteerEvent::text_final(&goal, wc)
@@ -674,7 +733,10 @@ async fn run_uia_dump(max_nodes: usize) -> Result<()> {
 }
 
 async fn run_providers_probe(discover: bool) -> Result<()> {
-    println!("Probing BYOS subscription CLIs (live_discover={})...", discover);
+    println!(
+        "Probing BYOS subscription CLIs (live_discover={})...",
+        discover
+    );
     let list = probe_all_providers(discover).await;
     for p in list {
         println!(
@@ -734,7 +796,8 @@ fn run_test_stt(wav_path: Option<String>, model_override: Option<String>) -> Res
         );
         println!("VAD engine: {}", vad.label());
         let mut stream_started = false;
-        let mut pre_speech: std::collections::VecDeque<Vec<f32>> = std::collections::VecDeque::new();
+        let mut pre_speech: std::collections::VecDeque<Vec<f32>> =
+            std::collections::VecDeque::new();
         let t0 = std::time::Instant::now();
         let mut last = String::new();
         for (idx, chunk) in samples_16k.chunks(512).enumerate() {
@@ -744,7 +807,11 @@ fn run_test_stt(wav_path: Option<String>, model_override: Option<String>) -> Res
             let (voiced, _rms, prob, ended) = vad.process(chunk);
             if !stream_started {
                 if voiced {
-                    println!("  [@{:>4}ms audio] Silero VAD onset (prob={:.3})", (idx + 1) * 32, prob);
+                    println!(
+                        "  [@{:>4}ms audio] Silero VAD onset (prob={:.3})",
+                        (idx + 1) * 32,
+                        prob
+                    );
                     eng.begin_stream()?;
                     stream_started = true;
                     let mut lead = Vec::new();
@@ -784,7 +851,10 @@ fn run_test_stt(wav_path: Option<String>, model_override: Option<String>) -> Res
                 last = text;
             }
             if ended {
-                println!("  [@{:>4}ms audio] Silero VAD end-of-speech!", (idx + 1) * 32);
+                println!(
+                    "  [@{:>4}ms audio] Silero VAD end-of-speech!",
+                    (idx + 1) * 32
+                );
                 break;
             }
         }

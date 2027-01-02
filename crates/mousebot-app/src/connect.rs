@@ -3,8 +3,8 @@
 //! Atomically registers `mousebot mcp` in Claude Code, Codex, Antigravity, Cursor, OpenCode,
 //! or T3 Code JSON MCP config files with UTF-8 BOM stripping and `--dry-run` preview.
 
-use anyhow::{anyhow, Context, Result};
-use serde_json::{json, Map, Value};
+use anyhow::{Context, Result, anyhow};
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,10 @@ impl McpClient {
         match self {
             Self::Claude => home.join(".claude.json"),
             Self::Codex => home.join(".codex").join("mcp.json"),
-            Self::Antigravity => home.join(".gemini").join("antigravity").join("mcp_config.json"),
+            Self::Antigravity => home
+                .join(".gemini")
+                .join("antigravity")
+                .join("mcp_config.json"),
             Self::Cursor => home.join(".cursor").join("mcp.json"),
             Self::OpenCode => home.join(".config").join("opencode").join("mcp.json"),
         }
@@ -77,9 +80,12 @@ pub fn upsert_mcp_config(path: &Path, exe_path: &Path, dry_run: bool) -> Result<
         json!({})
     };
 
-    let obj = root
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("Config {} must contain a JSON object at top level", path.display()))?;
+    let obj = root.as_object_mut().ok_or_else(|| {
+        anyhow!(
+            "Config {} must contain a JSON object at top level",
+            path.display()
+        )
+    })?;
     let servers = obj
         .entry("mcpServers".to_string())
         .or_insert_with(|| Value::Object(Map::new()));
@@ -162,8 +168,7 @@ mod tests {
 
         // Real write updates atomically and preserves `theme` and `other`
         upsert_mcp_config(&cfg, &exe, false).unwrap();
-        let written: Value =
-            serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
         assert_eq!(written["theme"], "dark");
         assert_eq!(written["mcpServers"]["other"]["command"], "node");
         assert_eq!(written["mcpServers"]["mousebot"]["args"], json!(["mcp"]));

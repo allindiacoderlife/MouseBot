@@ -4,7 +4,7 @@
 //! launches in <25ms mid-sentence while the user is still speaking!
 use mousebot_cursor::AppCatalog;
 use mousebot_uia::UiSnapshot;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalLaunch {
@@ -161,7 +161,10 @@ fn is_self_app_alias(name: &str) -> bool {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
-    matches!(compact.as_str(), "mousebot" | "mousebotexe" | "mousebotcomputer")
+    matches!(
+        compact.as_str(),
+        "mousebot" | "mousebotexe" | "mousebotcomputer"
+    )
 }
 
 /// Instant target-return / tab-switch resolver for `"go back to whatsapp"`, `"return to youtube"`,
@@ -235,7 +238,10 @@ fn switch_target_action(
         target,
         "browser" | "my browser" | "the browser" | "web browser"
     ) {
-        return Some(("window_control", json!({"action": "focus", "title": "browser"})));
+        return Some((
+            "window_control",
+            json!({"action": "focus", "title": "browser"}),
+        ));
     }
     for leading in ["the ", "my "] {
         if let Some(stripped) = target.strip_prefix(leading) {
@@ -325,7 +331,9 @@ pub fn launch_with_catalog_state(
     // CRITICAL: instant browser nav hotkeys ("go back" -> alt+left, "close tab" -> ctrl+w)
     // MUST ONLY fire on a finalized utterance! On a live partial ("Now go back."), the user may
     // still be saying "...to WhatsApp", so firing alt+left mid-sentence breaks the current tab!
-    if let Some(action) = instant_scroll(&cmd).or_else(|| is_final.then(|| instant_nav_hotkey(&cmd)).flatten()) {
+    if let Some(action) =
+        instant_scroll(&cmd).or_else(|| is_final.then(|| instant_nav_hotkey(&cmd)).flatten())
+    {
         return Some(action);
     }
     // Finalized bare well-known site/app utterance (e.g. user says "LinkedIn." or "Excalidraw."
@@ -361,7 +369,10 @@ pub fn launch_with_catalog_state(
         " here",
     ]
     .iter()
-    .find_map(|sfx| name.strip_suffix(sfx).map(|s| (s.trim(), sfx.contains("browser"))))
+    .find_map(|sfx| {
+        name.strip_suffix(sfx)
+            .map(|s| (s.trim(), sfx.contains("browser")))
+    })
     .unwrap_or((name, false));
     match name {
         "youtube" | "you tube" => Some(("open_url", json!({"url":"https://www.youtube.com/"}))),
@@ -403,22 +414,30 @@ pub fn launch_with_catalog_state(
         "amazon" => Some(("open_url", json!({"url":"https://www.amazon.com/"}))),
         "wikipedia" => Some(("open_url", json!({"url":"https://www.wikipedia.org/"}))),
         "google drive" | "drive" => Some(("open_url", json!({"url":"https://drive.google.com/"}))),
-        "google calendar" | "calendar" => Some(("open_url", json!({"url":"https://calendar.google.com/"}))),
+        "google calendar" | "calendar" => {
+            Some(("open_url", json!({"url":"https://calendar.google.com/"})))
+        }
         "google maps" | "maps" => Some(("open_url", json!({"url":"https://maps.google.com/"}))),
-        "browser" | "my browser" | "the browser" | "web browser" => {
-            Some(("window_control", json!({"action":"focus","title":"browser"})))
-        }
+        "browser" | "my browser" | "the browser" | "web browser" => Some((
+            "window_control",
+            json!({"action":"focus","title":"browser"}),
+        )),
         "dia" | "dia browser" => Some(("open_app", json!({"app":"Dia"}))),
-        "chess" | "chess.com" | "chess dot com" => Some(("open_url", json!({"url":"https://www.chess.com/"}))),
-        "tic tac toe" | "tic-tac-toe" | "tictactoe" => {
-            Some(("open_url", json!({"url":"https://www.google.com/search?q=tic+tac+toe"})))
+        "chess" | "chess.com" | "chess dot com" => {
+            Some(("open_url", json!({"url":"https://www.chess.com/"})))
         }
+        "tic tac toe" | "tic-tac-toe" | "tictactoe" => Some((
+            "open_url",
+            json!({"url":"https://www.google.com/search?q=tic+tac+toe"}),
+        )),
         "krillion" | "krillian" | "krilion" | "krilian" | "grillian" | "guralian" | "crillion"
         | "krillion game" => Some(("open_url", json!({"url":"https://krillion.io/"}))),
         "downloads" | "my downloads" | "downloads folder" | "file explorer downloads" => {
             Some(("open_path", json!({"path":"Downloads"})))
         }
-        "desktop" | "my desktop" | "desktop folder" => Some(("open_path", json!({"path":"Desktop"}))),
+        "desktop" | "my desktop" | "desktop folder" => {
+            Some(("open_path", json!({"path":"Desktop"})))
+        }
         "documents" | "my documents" | "documents folder" => {
             Some(("open_path", json!({"path":"Documents"})))
         }
@@ -427,7 +446,9 @@ pub fn launch_with_catalog_state(
         }
         "videos" | "my videos" | "videos folder" => Some(("open_path", json!({"path":"Videos"}))),
         "music" | "my music" | "music folder" => Some(("open_path", json!({"path":"Music"}))),
-        "file explorer" | "my file explorer" | "files" => Some(("open_app", json!({"app":"explorer"}))),
+        "file explorer" | "my file explorer" | "files" => {
+            Some(("open_app", json!({"app":"explorer"})))
+        }
         "calculator" | "calc" | "notepad" | "spotify" | "discord" | "explorer" | "settings"
         | "paint" | "ms paint" | "microsoft paint" | "blender" | "audacity" | "capcut"
         | "terminal" | "powershell" => {
@@ -440,9 +461,12 @@ pub fn launch_with_catalog_state(
         _ => {
             // Direct bare domain like "excalidraw.com", "krea.ai", "rust-lang.org"
             if !name.contains(char::is_whitespace)
-                && [".com", ".ai", ".io", ".org", ".dev", ".app", ".net", ".co", ".gg", ".tv", ".so"]
-                    .iter()
-                    .any(|tld| name.ends_with(tld) && name.len() > tld.len() + 1)
+                && [
+                    ".com", ".ai", ".io", ".org", ".dev", ".app", ".net", ".co", ".gg", ".tv",
+                    ".so",
+                ]
+                .iter()
+                .any(|tld| name.ends_with(tld) && name.len() > tld.len() + 1)
             {
                 return Some(("open_url", json!({"url": format!("https://{name}")})));
             }
@@ -480,10 +504,7 @@ pub fn launch_with_catalog_state(
 
 /// Instant <20ms local fast-path for unambiguous scroll voice/text commands.
 fn instant_scroll(cmd: &str) -> Option<(&'static str, Value)> {
-    let normalized = cmd
-        .strip_prefix("keep ")
-        .unwrap_or(cmd)
-        .trim();
+    let normalized = cmd.strip_prefix("keep ").unwrap_or(cmd).trim();
     match normalized {
         "page down" | "go down a page" => return Some(("hotkey", json!({"keys": "pagedown"}))),
         "page up" | "go up a page" => return Some(("hotkey", json!({"keys": "pageup"}))),
@@ -498,11 +519,17 @@ fn instant_scroll(cmd: &str) -> Option<(&'static str, Value)> {
     let rest = normalized.strip_prefix("scroll ")?.trim();
     let (dir, amount) = match rest {
         "down" | "down more" | "more down" | "further down" | "more" => ("down", 7),
-        "down a bit" | "down a little" | "down slightly" | "slightly down" | "a bit down" | "a little down" => ("down", 4),
-        "down a lot" | "way down" | "all the way down" | "to bottom" | "to the bottom" => ("down", 12),
+        "down a bit" | "down a little" | "down slightly" | "slightly down" | "a bit down"
+        | "a little down" => ("down", 4),
+        "down a lot" | "way down" | "all the way down" | "to bottom" | "to the bottom" => {
+            ("down", 12)
+        }
         "up" | "back up" | "up more" | "more up" | "further up" => ("up", 7),
-        "up a bit" | "up a little" | "up slightly" | "slightly up" | "a bit up" | "a little up" | "back up a bit" | "back up a little" => ("up", 4),
-        "up a lot" | "way up" | "all the way up" | "back up a lot" | "to top" | "to the top" => ("up", 12),
+        "up a bit" | "up a little" | "up slightly" | "slightly up" | "a bit up" | "a little up"
+        | "back up a bit" | "back up a little" => ("up", 4),
+        "up a lot" | "way up" | "all the way up" | "back up a lot" | "to top" | "to the top" => {
+            ("up", 12)
+        }
         "left" | "more left" | "left more" => ("left", 6),
         "right" | "more right" | "right more" => ("right", 6),
         _ => return None,
@@ -524,7 +551,14 @@ const FORWARD: &str = "alt+right";
 const REDO: &str = "ctrl+y";
 
 fn key(letter: &str) -> String {
-    format!("{}+{letter}", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" })
+    format!(
+        "{}+{letter}",
+        if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        }
+    )
 }
 
 /// Instant <20ms local fast-path for standard browser/desktop navigation, editing, zoom,
@@ -533,11 +567,12 @@ fn instant_nav_hotkey(cmd: &str) -> Option<(&'static str, Value)> {
     match cmd {
         "go back" | "navigate back" => Some(("hotkey", json!({"keys": BACK}))),
         "go forward" | "navigate forward" => Some(("hotkey", json!({"keys": FORWARD}))),
-        "refresh" | "reload" | "refresh page" | "reload page" | "refresh this page" | "reload this page" => {
-            Some(("hotkey", json!({"keys": key("r")})))
-        }
+        "refresh" | "reload" | "refresh page" | "reload page" | "refresh this page"
+        | "reload this page" => Some(("hotkey", json!({"keys": key("r")}))),
         "close tab" | "close this tab" => Some(("hotkey", json!({"keys": key("w")}))),
-        "new tab" | "open new tab" | "open a new tab" => Some(("hotkey", json!({"keys": key("t")}))),
+        "new tab" | "open new tab" | "open a new tab" => {
+            Some(("hotkey", json!({"keys": key("t")})))
+        }
         "next tab" | "switch to next tab" => Some(("hotkey", json!({"keys": "ctrl+tab"}))),
         "previous tab" | "prev tab" | "last tab" | "switch to previous tab" => {
             Some(("hotkey", json!({"keys": "ctrl+shift+tab"})))
@@ -545,13 +580,21 @@ fn instant_nav_hotkey(cmd: &str) -> Option<(&'static str, Value)> {
         "reopen tab" | "reopen closed tab" | "reopen last tab" => {
             Some(("hotkey", json!({"keys": key("shift+t")})))
         }
-        "undo" | "undo that" | "undo last" | "undo it" => Some(("hotkey", json!({"keys": key("z")}))),
+        "undo" | "undo that" | "undo last" | "undo it" => {
+            Some(("hotkey", json!({"keys": key("z")})))
+        }
         "redo" | "redo that" | "redo it" => Some(("hotkey", json!({"keys": REDO}))),
-        "copy" | "copy that" | "copy this" | "copy it" => Some(("hotkey", json!({"keys": key("c")}))),
-        "paste" | "paste it" | "paste that" | "paste here" => Some(("hotkey", json!({"keys": key("v")}))),
+        "copy" | "copy that" | "copy this" | "copy it" => {
+            Some(("hotkey", json!({"keys": key("c")})))
+        }
+        "paste" | "paste it" | "paste that" | "paste here" => {
+            Some(("hotkey", json!({"keys": key("v")})))
+        }
         "cut" | "cut that" | "cut this" => Some(("hotkey", json!({"keys": key("x")}))),
         "select all" | "select everything" => Some(("hotkey", json!({"keys": key("a")}))),
-        "save" | "save this" | "save file" | "save it" => Some(("hotkey", json!({"keys": key("s")}))),
+        "save" | "save this" | "save file" | "save it" => {
+            Some(("hotkey", json!({"keys": key("s")})))
+        }
         "zoom in" | "zoom in a bit" => Some(("hotkey", json!({"keys": key("+")}))),
         "zoom out" | "zoom out a bit" => Some(("hotkey", json!({"keys": key("-")}))),
         "reset zoom" | "actual size" => Some(("hotkey", json!({"keys": key("0")}))),
@@ -639,7 +682,12 @@ fn youtube_search_launch(goal: &str, is_final: bool) -> Option<LocalLaunch> {
         .trim_start_matches("a ")
         .trim_start_matches("the ")
         .trim();
-    if clean.len() < 2 || matches!(clean, "video" | "videos" | "music" | "something" | "this" | "that" | "it") {
+    if clean.len() < 2
+        || matches!(
+            clean,
+            "video" | "videos" | "music" | "something" | "this" | "that" | "it"
+        )
+    {
         return None;
     }
 
@@ -775,7 +823,10 @@ fn direct_folder_or_web_search(goal: &str, is_final: bool) -> Option<LocalLaunch
 /// Dispatches unambiguous launches immediately — including mid-sentence prefixes like
 /// "open google docs and", "open calculator and", or "open blender, delete the cube"
 /// so the browser or desktop app opens in <25ms WHILE the user keeps speaking!
-pub fn early_launch(input: &mousebot_core::SteerEvent, apps: Option<&AppCatalog>) -> Option<LocalLaunch> {
+pub fn early_launch(
+    input: &mousebot_core::SteerEvent,
+    apps: Option<&AppCatalog>,
+) -> Option<LocalLaunch> {
     if let Some(special) = direct_folder_or_web_search(&input.text, input.is_final) {
         return Some(special);
     }
@@ -796,10 +847,21 @@ pub fn early_launch(input: &mousebot_core::SteerEvent, apps: Option<&AppCatalog>
     let low = raw.to_ascii_lowercase();
 
     // 1. Trailing conjunction (works even on a paused partial like "Open Calculator and")
-    for suffix in [" and", " then", " а потом", " и потом", " и", " потом", " затем", ","] {
+    for suffix in [
+        " and",
+        " then",
+        " а потом",
+        " и потом",
+        " и",
+        " потом",
+        " затем",
+        ",",
+    ] {
         if let Some(head) = low.strip_suffix(suffix) {
             let head_raw = &raw[..head.len()];
-            if let Some((tool, args)) = launch_with_catalog_state(head_raw.trim_end_matches(','), false, apps) {
+            if let Some((tool, args)) =
+                launch_with_catalog_state(head_raw.trim_end_matches(','), false, apps)
+            {
                 return Some(LocalLaunch {
                     tool,
                     args,
@@ -809,12 +871,23 @@ pub fn early_launch(input: &mousebot_core::SteerEvent, apps: Option<&AppCatalog>
         }
     }
     // 2. Multi-clause sentence: "open google docs and type what's up" / "go back to whatsapp and message saim"
-    for sep in [" and ", " then ", " а потом ", " и потом ", " и ", " потом ", " затем ", ", "] {
+    for sep in [
+        " and ",
+        " then ",
+        " а потом ",
+        " и потом ",
+        " и ",
+        " потом ",
+        " затем ",
+        ", ",
+    ] {
         if let Some(pos) = low.find(sep) {
             let head_raw = &raw[..pos];
             let tail = &raw[pos + sep.len()..];
             if !tail.trim().is_empty() {
-                if let Some((tool, args)) = launch_with_catalog_state(head_raw.trim_end_matches(','), input.is_final, apps) {
+                if let Some((tool, args)) =
+                    launch_with_catalog_state(head_raw.trim_end_matches(','), input.is_final, apps)
+                {
                     return Some(LocalLaunch {
                         tool,
                         args,
@@ -830,16 +903,52 @@ pub fn early_launch(input: &mousebot_core::SteerEvent, apps: Option<&AppCatalog>
 /// Location questions point to an existing control or text. Preserve filenames and punctuation.
 pub(crate) fn location_query(goal: &str) -> Option<String> {
     let cmd = command(goal);
-    let mut q = ["show me where ", "show where ", "where exactly is ", "where is ",
-        "where's ", "where’s ", "where can i find ", "where does it say ", "point out ",
-        "point to ", "highlight ", "locate ", "find on screen "]
-        .iter().find_map(|prefix| cmd.strip_prefix(prefix))?.trim();
-    for suffix in [" please", " on my screen", " on the screen", " on this page", " on screen",
-        " written", " located", " shown", " is", " appears"] {
+    let mut q = [
+        "show me where ",
+        "show where ",
+        "where exactly is ",
+        "where is ",
+        "where's ",
+        "where’s ",
+        "where can i find ",
+        "where does it say ",
+        "point out ",
+        "point to ",
+        "highlight ",
+        "locate ",
+        "find on screen ",
+    ]
+    .iter()
+    .find_map(|prefix| cmd.strip_prefix(prefix))?
+    .trim();
+    for suffix in [
+        " please",
+        " on my screen",
+        " on the screen",
+        " on this page",
+        " on screen",
+        " written",
+        " located",
+        " shown",
+        " is",
+        " appears",
+    ] {
         q = q.strip_suffix(suffix).unwrap_or(q).trim();
     }
-    for prefix in ["is ", "it says ", "it reads ", "i can find ", "the ", "file named ",
-        "file called ", "file ", "words ", "word ", "phrase ", "text "] {
+    for prefix in [
+        "is ",
+        "it says ",
+        "it reads ",
+        "i can find ",
+        "the ",
+        "file named ",
+        "file called ",
+        "file ",
+        "words ",
+        "word ",
+        "phrase ",
+        "text ",
+    ] {
         q = q.strip_prefix(prefix).unwrap_or(q).trim();
     }
     for suffix in [" file", " button", " link"] {
@@ -887,7 +996,9 @@ pub(crate) fn point_out(goal: &str, snap: &UiSnapshot) -> Option<LocalLaunch> {
     let node = hit?;
     let label = if best == 2 && node.name.eq_ignore_ascii_case(&q) {
         node.name.as_str()
-    } else { &q };
+    } else {
+        &q
+    };
     Some(LocalLaunch {
         tool: "annotate_screen",
         args: json!({"id": node.id, "label": label, "arrow": false}),
@@ -994,8 +1105,8 @@ pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> 
             }
             is_media_window.then(|| ("hotkey", json!({"keys": "media_play_pause"})))
         }
-        "play" | "play it" | "play video" | "play the video" | "play this video"
-        | "resume" | "resume video" | "resume the video" | "resume music" | "unpause" => {
+        "play" | "play it" | "play video" | "play the video" | "play this video" | "resume"
+        | "resume video" | "resume the video" | "resume music" | "unpause" => {
             if let Some(hit) = find_yt_btn(&["Play (k)", "Play keyboard shortcut k"]) {
                 return Some(hit);
             }
@@ -1023,13 +1134,17 @@ pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> 
             Some(("hotkey", json!({"keys": "volume_mute"})))
         }
         "fullscreen" | "full screen" | "make it fullscreen" | "make it full screen" => {
-            if let Some(hit) = find_yt_btn(&["Full screen (f)", "Full screen keyboard shortcut f"]) {
+            if let Some(hit) = find_yt_btn(&["Full screen (f)", "Full screen keyboard shortcut f"])
+            {
                 return Some(hit);
             }
             is_media_window.then(|| ("hotkey", json!({"keys": "f"})))
         }
         "exit fullscreen" | "exit full screen" | "leave fullscreen" => {
-            if let Some(hit) = find_yt_btn(&["Exit full screen (f)", "Exit full screen keyboard shortcut f"]) {
+            if let Some(hit) = find_yt_btn(&[
+                "Exit full screen (f)",
+                "Exit full screen keyboard shortcut f",
+            ]) {
                 return Some(hit);
             }
             is_media_window.then(|| ("hotkey", json!({"keys": "escape"})))
@@ -1061,28 +1176,42 @@ mod tests {
     use super::*;
     #[test]
     fn location_questions_highlight_one_visible_match_without_opening_it() {
-        let make = |name: &str, top| serde_json::from_value::<mousebot_uia::UiNode>(json!({
-            "id": format!("e{top}"), "role":"item", "name":name, "actions":[],
-            "rect":{"left":12, "top":top, "right":252, "bottom":top+24}
-        })).unwrap();
+        let make = |name: &str, top| {
+            serde_json::from_value::<mousebot_uia::UiNode>(json!({
+                "id": format!("e{top}"), "role":"item", "name":name, "actions":[],
+                "rect":{"left":12, "top":top, "right":252, "bottom":top+24}
+            }))
+            .unwrap()
+        };
         let mut snap = UiSnapshot::default();
         snap.nodes.push(make("Report.pdf", 10));
         snap.nodes.push(make("Report.pdf.bak", 40));
         snap.nodes.push(make("Your payment is due on Friday", 70));
-        for goal in ["Show me where the file Report.pdf is", "Where is report.pdf?",
-            "Can you point to the Report.pdf file?"] {
+        for goal in [
+            "Show me where the file Report.pdf is",
+            "Where is report.pdf?",
+            "Can you point to the Report.pdf file?",
+        ] {
             let launch = point_out(goal, &snap).unwrap();
             assert_eq!(launch.tool, "annotate_screen");
             assert_eq!(launch.args["id"], "e10");
         }
-        for goal in ["Where is 'payment' written?", "Show me where it says payment is due",
+        for goal in [
+            "Where is 'payment' written?",
+            "Show me where it says payment is due",
             "Show me where payment is written",
-            "Where does it say Friday?"] {
+            "Where does it say Friday?",
+        ] {
             assert_eq!(point_out(goal, &snap).unwrap().args["id"], "e70");
         }
         snap.nodes.push(make("Payment history", 100));
-        for goal in ["Where is payment written", "Where is pay", "Open Report.pdf",
-            "Where is missing.pdf", "Show me where report.pdf is and open it"] {
+        for goal in [
+            "Where is payment written",
+            "Where is pay",
+            "Open Report.pdf",
+            "Where is missing.pdf",
+            "Show me where report.pdf is and open it",
+        ] {
             assert!(point_out(goal, &snap).is_none(), "{goal}");
         }
     }
@@ -1158,7 +1287,11 @@ mod tests {
         let sc_lot = early_launch(&final_ev("Scroll back up a lot"), None).unwrap();
         assert_eq!(sc_lot.args["amount"], 12);
 
-        let yt = early_launch(&final_ev("Can you open sky dive's launch video on youtube?"), None).unwrap();
+        let yt = early_launch(
+            &final_ev("Can you open sky dive's launch video on youtube?"),
+            None,
+        )
+        .unwrap();
         assert_eq!(yt.tool, "open_url");
         assert_eq!(
             yt.args["url"],
@@ -1185,14 +1318,19 @@ mod tests {
         assert_eq!(back.tool, "hotkey");
         assert_eq!(back.args["keys"], BACK);
 
-        let browser_q = early_launch(&final_ev("Can you open Krillian on my browser?"), None).unwrap();
+        let browser_q =
+            early_launch(&final_ev("Can you open Krillian on my browser?"), None).unwrap();
         assert_eq!(browser_q.tool, "open_url");
         assert_eq!(browser_q.args["url"], "https://krillion.io/");
         assert!(!browser_q.has_trailing_clause);
 
-        let browser_other = early_launch(&final_ev("Can you open zombocom on my browser?"), None).unwrap();
+        let browser_other =
+            early_launch(&final_ev("Can you open zombocom on my browser?"), None).unwrap();
         assert_eq!(browser_other.tool, "open_url");
-        assert_eq!(browser_other.args["url"], "https://www.google.com/search?q=zombocom");
+        assert_eq!(
+            browser_other.args["url"],
+            "https://www.google.com/search?q=zombocom"
+        );
 
         let excal = early_launch(&final_ev("Open excalidraw"), None).unwrap();
         assert_eq!(excal.args["url"], "https://excalidraw.com/");
@@ -1200,7 +1338,11 @@ mod tests {
         let bare = early_launch(&final_ev("Open krea.ai"), None).unwrap();
         assert_eq!(bare.args["url"], "https://krea.ai");
 
-        let dl = early_launch(&final_ev("Can you open my file explorer and go to downloads"), None).unwrap();
+        let dl = early_launch(
+            &final_ev("Can you open my file explorer and go to downloads"),
+            None,
+        )
+        .unwrap();
         assert_eq!(dl.tool, "open_path");
         assert_eq!(dl.args["path"], "Downloads");
         assert!(!dl.has_trailing_clause);
@@ -1252,7 +1394,8 @@ mod tests {
         assert!(!wa.has_trailing_clause);
 
         // Multi-clause "Go back to WhatsApp and message Saim" switches tab immediately and continues!
-        let wa_multi = early_launch(&final_ev("Go back to WhatsApp and message Saim"), None).unwrap();
+        let wa_multi =
+            early_launch(&final_ev("Go back to WhatsApp and message Saim"), None).unwrap();
         assert_eq!(wa_multi.tool, "switch_tab");
         assert_eq!(wa_multi.args["target"], "whatsapp");
         assert!(wa_multi.has_trailing_clause);
@@ -1269,7 +1412,10 @@ mod tests {
         // Demo-grade generalized mid-sentence launches:
         let lofi = early_launch(&final_ev("Open lofi music in YouTube"), None).unwrap();
         assert_eq!(lofi.tool, "open_url");
-        assert_eq!(lofi.args["url"], "https://www.youtube.com/results?search_query=lofi+music");
+        assert_eq!(
+            lofi.args["url"],
+            "https://www.youtube.com/results?search_query=lofi+music"
+        );
         assert!(lofi.has_trailing_clause);
 
         let bl = early_launch(&final_ev("Now make it in Blender"), None).unwrap();
@@ -1277,7 +1423,11 @@ mod tests {
         assert_eq!(bl.args["app"], "blender");
         assert!(bl.has_trailing_clause);
 
-        let kr_play = early_launch(&final_ev("Play Krillion for me and guess the hardest things"), None).unwrap();
+        let kr_play = early_launch(
+            &final_ev("Play Krillion for me and guess the hardest things"),
+            None,
+        )
+        .unwrap();
         assert_eq!(kr_play.tool, "switch_tab");
         assert_eq!(kr_play.args["target"], "krillion");
         assert!(kr_play.has_trailing_clause);
@@ -1294,28 +1444,63 @@ mod tests {
         assert_eq!(bare_li.args["fallback_url"], "https://www.linkedin.com/");
 
         // Instant <20ms mini-actions (edit, zoom, tabs, scroll, volume, media)
-        assert_eq!(early_launch(&final_ev("Undo"), None).unwrap().args["keys"], key("z"));
-        assert_eq!(early_launch(&final_ev("Redo that"), None).unwrap().args["keys"], REDO);
-        assert_eq!(early_launch(&final_ev("Copy that"), None).unwrap().args["keys"], key("c"));
-        assert_eq!(early_launch(&final_ev("Paste here"), None).unwrap().args["keys"], key("v"));
-        assert_eq!(early_launch(&final_ev("Zoom in"), None).unwrap().args["keys"], key("+"));
-        assert_eq!(early_launch(&final_ev("Next tab"), None).unwrap().args["keys"], "ctrl+tab");
-        assert_eq!(early_launch(&final_ev("Page down"), None).unwrap().args["keys"], "pagedown");
-        assert_eq!(early_launch(&final_ev("Volume up"), None).unwrap().args["keys"], "volume_up");
+        assert_eq!(
+            early_launch(&final_ev("Undo"), None).unwrap().args["keys"],
+            key("z")
+        );
+        assert_eq!(
+            early_launch(&final_ev("Redo that"), None).unwrap().args["keys"],
+            REDO
+        );
+        assert_eq!(
+            early_launch(&final_ev("Copy that"), None).unwrap().args["keys"],
+            key("c")
+        );
+        assert_eq!(
+            early_launch(&final_ev("Paste here"), None).unwrap().args["keys"],
+            key("v")
+        );
+        assert_eq!(
+            early_launch(&final_ev("Zoom in"), None).unwrap().args["keys"],
+            key("+")
+        );
+        assert_eq!(
+            early_launch(&final_ev("Next tab"), None).unwrap().args["keys"],
+            "ctrl+tab"
+        );
+        assert_eq!(
+            early_launch(&final_ev("Page down"), None).unwrap().args["keys"],
+            "pagedown"
+        );
+        assert_eq!(
+            early_launch(&final_ev("Volume up"), None).unwrap().args["keys"],
+            "volume_up"
+        );
 
         // Playback mini-actions work across Spotify/YouTube/general media players
         let mut yt_snap = UiSnapshot::default();
         yt_snap.window.title = "Spotify".into();
         yt_snap.window.process_name = "Spotify.exe".into();
-        assert_eq!(playback("Pause", &yt_snap).unwrap().1["keys"], "media_play_pause");
-        assert_eq!(playback("Play", &yt_snap).unwrap().1["keys"], "media_play_pause");
+        assert_eq!(
+            playback("Pause", &yt_snap).unwrap().1["keys"],
+            "media_play_pause"
+        );
+        assert_eq!(
+            playback("Play", &yt_snap).unwrap().1["keys"],
+            "media_play_pause"
+        );
         assert_eq!(playback("Mute", &yt_snap).unwrap().1["keys"], "volume_mute");
-        assert_eq!(playback("Skip forward", &yt_snap).unwrap().1["keys"], "right");
+        assert_eq!(
+            playback("Skip forward", &yt_snap).unwrap().1["keys"],
+            "right"
+        );
     }
 
     #[test]
     fn russian_commands_use_the_same_local_actions() {
-        let event = |text: &str| mousebot_core::SteerEvent::voice_final(text, text.split_whitespace().count());
+        let event = |text: &str| {
+            mousebot_core::SteerEvent::voice_final(text, text.split_whitespace().count())
+        };
         for (text, tool, trailing) in [
             ("Открой калькулятор.", "open_app", false),
             ("Открой загрузки.", "open_path", false),
@@ -1326,9 +1511,17 @@ mod tests {
             ("Открой блокнот, потом напиши привет", "open_app", true),
         ] {
             let launch = early_launch(&event(text), None).unwrap_or_else(|| panic!("{text}"));
-            assert_eq!((launch.tool, launch.has_trailing_clause), (tool, trailing), "{text}");
+            assert_eq!(
+                (launch.tool, launch.has_trailing_clause),
+                (tool, trailing),
+                "{text}"
+            );
         }
-        for text in ["Нарисуй дом и дерево", "Открой видео про котов", "Не открывай калькулятор"] {
+        for text in [
+            "Нарисуй дом и дерево",
+            "Открой видео про котов",
+            "Не открывай калькулятор",
+        ] {
             assert!(early_launch(&event(text), None).is_none(), "{text}");
         }
     }
@@ -1358,7 +1551,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ttt.tool, "open_url");
-        assert_eq!(ttt.args["url"], "https://www.google.com/search?q=tic+tac+toe");
+        assert_eq!(
+            ttt.args["url"],
+            "https://www.google.com/search?q=tic+tac+toe"
+        );
         assert!(ttt.has_trailing_clause);
 
         let mut snap = UiSnapshot::default();
@@ -1378,7 +1574,11 @@ mod tests {
         let btn = click_visible_button("Uh, can you show full message?", &snap).unwrap();
         assert_eq!(btn.tool, "click");
         assert_eq!(btn.args["id"], "e56");
-        assert_eq!(early_launch(&final_ev("play tic-tac-toe for me"), None).unwrap().args["url"],
-            "https://www.google.com/search?q=tic+tac+toe");
+        assert_eq!(
+            early_launch(&final_ev("play tic-tac-toe for me"), None)
+                .unwrap()
+                .args["url"],
+            "https://www.google.com/search?q=tic+tac+toe"
+        );
     }
 }

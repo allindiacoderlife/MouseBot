@@ -1,10 +1,13 @@
-use super::*;
 use super::theme::*;
-use super::widgets::*;
 use super::welcome::voice_setup;
+use super::widgets::*;
+use super::*;
 
 pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
-    let active_provider = s.providers.iter().find(|p| p.kind == s.cfg_snapshot.provider);
+    let active_provider = s
+        .providers
+        .iter()
+        .find(|p| p.kind == s.cfg_snapshot.provider);
     let provider_models: Vec<ModelInfo> = active_provider
         .map(|p| p.models.clone())
         .filter(|m| !m.is_empty())
@@ -158,9 +161,9 @@ pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                     s.cfg_snapshot.model = mid.clone();
                     s.model_edit = TextEdit::new(&mid);
                     if !sup_effs.is_empty()
-                        && !sup_effs
-                            .iter()
-                            .any(|e| e.eq_ignore_ascii_case(s.cfg_snapshot.reasoning_effort.as_str()))
+                        && !sup_effs.iter().any(|e| {
+                            e.eq_ignore_ascii_case(s.cfg_snapshot.reasoning_effort.as_str())
+                        })
                     {
                         if let Some(first) = sup_effs
                             .first()
@@ -175,7 +178,11 @@ pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                 .child(
                     text(m.name.clone())
                         .font(inter_style(11.5, if selected { 600.0 } else { 400.0 }).lh(14.0))
-                        .color(if selected { text_primary() } else { text_muted() }),
+                        .color(if selected {
+                            text_primary()
+                        } else {
+                            text_muted()
+                        }),
                 ),
         );
     }
@@ -221,7 +228,9 @@ pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                             format!("Effort · {current_label}"),
                         )
                         .size(rusty_glass::components::Size::Small)
-                        .on_press(|s: &mut CompanionState| s.effort_menu_open = !s.effort_menu_open);
+                        .on_press(|s: &mut CompanionState| {
+                            s.effort_menu_open = !s.effort_menu_open
+                        });
                         let mut menu = rusty_glass::components::Menu::new(
                             &scheme,
                             "effort-menu",
@@ -257,21 +266,43 @@ pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
             .child(model_chips)
             .child(if s.cfg_snapshot.provider.is_byok() {
                 build_byok_config_section(s, k)
-            } else if let Some(p) = s.providers.iter().find(|p| p.kind == s.cfg_snapshot.provider) {
-                row().gap(12.).items_center().child(accounts::controls(s,p,k,"selected"))
+            } else if let Some(p) = s
+                .providers
+                .iter()
+                .find(|p| p.kind == s.cfg_snapshot.provider)
+            {
+                row()
+                    .gap(12.)
+                    .items_center()
+                    .child(accounts::controls(s, p, k, "selected"))
                     .child(field_label(s.connection_note.as_deref().unwrap_or(
-                        if p.signed_in == Some(true) { p.account_email.as_deref().unwrap_or("Signed in and ready on this computer.") }
-                        else if p.signed_in == Some(false) { "Sign in to connect your account." }
-                        else if p.installed { "Installed. Manage access in the provider window." }
-                        else if crate::dependencies::package(&p.kind).is_some() { crate::dependencies::INSTALL_NOTE }
-                        else { "Follow the setup guide, then refresh models." })))
-            } else {el()}),
+                        if p.signed_in == Some(true) {
+                            p.account_email
+                                .as_deref()
+                                .unwrap_or("Signed in and ready on this computer.")
+                        } else if p.signed_in == Some(false) {
+                            "Sign in to connect your account."
+                        } else if p.installed {
+                            "Installed. Manage access in the provider window."
+                        } else if crate::dependencies::package(&p.kind).is_some() {
+                            crate::dependencies::INSTALL_NOTE
+                        } else {
+                            "Follow the setup guide, then refresh models."
+                        },
+                    )))
+            } else {
+                el()
+            }),
     );
 
     // Subscription CLI roster table (aligned fixed columns, zero overlap)
     let mut roster = col().w_full().gap(6.0);
     for p in &s.providers {
-        let badge_color = if p.installed { text_primary() } else { text_dim() };
+        let badge_color = if p.installed {
+            text_primary()
+        } else {
+            text_dim()
+        };
         roster = roster.child(
             row()
                 .key(format!("roster-{}", p.id))
@@ -284,41 +315,60 @@ pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                 .items_center()
                 .gap(12.0)
                 .child(
-                    text(s.cfg_snapshot.account(&p.kind)
-                        .map(|a| format!("{} Â· {}", p.short_label, a.name))
-                        .unwrap_or_else(|| p.label.clone()))
-                        .font(inter_style(12.5, 500.0).lh(16.0))
-                        .color(text_primary())
-                        .w(168.0)
-                        .truncate(),
+                    text(
+                        s.cfg_snapshot
+                            .account(&p.kind)
+                            .map(|a| format!("{} Â· {}", p.short_label, a.name))
+                            .unwrap_or_else(|| p.label.clone()),
+                    )
+                    .font(inter_style(12.5, 500.0).lh(16.0))
+                    .color(text_primary())
+                    .w(168.0)
+                    .truncate(),
                 )
+                .child(row().w(86.0).child(pill_badge(
+                    if p.kind.is_byok() {
+                        "Built in"
+                    } else if p.signed_in == Some(true) {
+                        "Signed in"
+                    } else if p.installed {
+                        "Installed"
+                    } else {
+                        "Optional"
+                    },
+                    badge_color,
+                )))
                 .child(
-                    row()
-                        .w(86.0)
-                        .child(pill_badge(
-                            if p.kind.is_byok() {
-                                "Built in"
-                            } else if p.signed_in == Some(true) {
-                                "Signed in"
-                            } else if p.installed {
-                                "Installed"
-                            } else {
-                                "Optional"
-                            },
-                            badge_color,
-                        )),
+                    text(format!(
+                        "{}  Â·  {} model{}",
+                        p.protocol,
+                        p.models.len(),
+                        if p.models.len() == 1 { "" } else { "s" }
+                    ))
+                    .font(inter_style(11.5, 400.).lh(15.))
+                    .color(text_muted())
+                    .truncate()
+                    .grow(1.)
+                    .shrink()
+                    .min_w(0.),
                 )
-                .child(text(format!("{}  Â·  {} model{}", p.protocol, p.models.len(), if p.models.len() == 1 { "" } else { "s" }))
-                    .font(inter_style(11.5, 400.).lh(15.)).color(text_muted())
-                    .truncate().grow(1.).shrink().min_w(0.))
                 .child(accounts::controls(s, p, k, "roster")),
         );
     }
-    let roster_card = col().w_full().gap(14.)
+    let roster_card = col()
+        .w_full()
+        .gap(14.)
         .child(accounts::panel(s, k))
-        .child(section_card("Provider availability", col().w_full().gap(10.)
-            .child(field_label(s.connection_note.as_deref().unwrap_or("Access applies to the selected account for each provider.")))
-            .child(roster)));
+        .child(section_card(
+            "Provider availability",
+            col()
+                .w_full()
+                .gap(10.)
+                .child(field_label(s.connection_note.as_deref().unwrap_or(
+                    "Access applies to the selected account for each provider.",
+                )))
+                .child(roster),
+        ));
 
     // Microphone & Always-On Voice selector card
     let mut mic_group = s.glass.group("settings-mics");
@@ -338,7 +388,9 @@ pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
             rusty_glass::components::Button::new(&scheme, &format!("mic-dev-{idx}"), dev)
                 .size(rusty_glass::components::Size::ExtraSmall)
                 .checked(selected)
-                .on_press(move |s: &mut CompanionState| s.select_microphone(Some(dev_clone.clone())))
+                .on_press(move |s: &mut CompanionState| {
+                    s.select_microphone(Some(dev_clone.clone()))
+                })
                 .el(&mut mic_group),
         );
     }
@@ -853,42 +905,77 @@ pub(super) fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
             }),
         )
         .child(match s.settings_page {
-            1 => col().w_full().gap(16.).child(voice_card).child(voice_setup(s,k))
+            1 => col()
+                .w_full()
+                .gap(16.)
+                .child(voice_card)
+                .child(voice_setup(s, k))
                 .child({
                     let mut rev_glass = s.glass.group("review-setup-glass");
-                    let rev_btn = rusty_glass::components::Button::new(&scheme, "review-setup", "Review setup")
-                        .size(rusty_glass::components::Size::Small)
-                        .on_press(|s: &mut CompanionState| {s.intro_seconds = 3.; s.setup_page = Some(0);})
-                        .el(&mut rev_glass);
+                    let rev_btn = rusty_glass::components::Button::new(
+                        &scheme,
+                        "review-setup",
+                        "Review setup",
+                    )
+                    .size(rusty_glass::components::Size::Small)
+                    .on_press(|s: &mut CompanionState| {
+                        s.intro_seconds = 3.;
+                        s.setup_page = Some(0);
+                    })
+                    .el(&mut rev_glass);
                     rev_glass.el(row().child(rev_btn))
                 }),
             2 => toggles_card,
             3 => roster_card,
             4 => {
                 let ready = crate::updates::ready();
-                let busy = s.live_status.running || s.voice_ui.listening || s.test_running || s.connecting.is_some() || s.installing.is_some();
+                let busy = s.live_status.running
+                    || s.voice_ui.listening
+                    || s.test_running
+                    || s.connecting.is_some()
+                    || s.installing.is_some();
                 let mut upd_glass = s.glass.group("updates-action-glass");
                 let upd_btn = rusty_glass::components::Button::new(
                     &scheme,
                     "check-updates",
-                    if ready { "Install and restart" } else { "Check now" },
+                    if ready {
+                        "Install and restart"
+                    } else {
+                        "Check now"
+                    },
                 )
                 .size(rusty_glass::components::Size::Small)
                 .color(rusty_glass::material3::Role::Primary)
                 .disabled(s.checking || (ready && busy))
-                .on_press(|s: &mut CompanionState| if crate::updates::ready() {s.restart_for_update()} else {s.check_updates()})
+                .on_press(|s: &mut CompanionState| {
+                    if crate::updates::ready() {
+                        s.restart_for_update()
+                    } else {
+                        s.check_updates()
+                    }
+                })
                 .el(&mut upd_glass);
-                section_card(concat!("MouseBot  ·  ", env!("CARGO_PKG_VERSION")), col().gap(14.)
-                    .child(field_label(if s.checking { "Checking GitHub…" } else { &s.update_status }))
-                    .child(field_label(if ready && busy { "Finish your task and turn off the microphone to restart." }
-                        else { "Checks every six hours. Installed copies update when you quit." }))
-                    .child(upd_glass.el(row().child(upd_btn))))
+                section_card(
+                    concat!("MouseBot  ·  ", env!("CARGO_PKG_VERSION")),
+                    col()
+                        .gap(14.)
+                        .child(field_label(if s.checking {
+                            "Checking GitHub…"
+                        } else {
+                            &s.update_status
+                        }))
+                        .child(field_label(if ready && busy {
+                            "Finish your task and turn off the microphone to restart."
+                        } else {
+                            "Checks every six hours. Installed copies update when you quit."
+                        }))
+                        .child(upd_glass.el(row().child(upd_btn))),
+                )
             }
             _ => active_card,
         })
         .child(field_label(s.toast.as_deref().unwrap_or("")))
 }
-
 
 /// Inline BYOK API Key + Base URL override + live "Test API" card rendered right inside
 /// the OpenAI / Anthropic / Gemini provider area in Settings â†’ Model.
@@ -975,7 +1062,11 @@ pub(super) fn build_byok_config_section(s: &CompanionState, k: &Kit) -> El {
     let status_el = if let Some((ok, ref msg)) = s.byok_test_status {
         text(msg.clone())
             .font(inter_style(11.5, 500.0).lh(15.0))
-            .color(if ok { Color::srgb(0x4ADE80) } else { Color::srgb(0xF87171) })
+            .color(if ok {
+                Color::srgb(0x4ADE80)
+            } else {
+                Color::srgb(0xF87171)
+            })
             .truncate()
             .grow(1.0)
             .shrink()
@@ -1029,14 +1120,18 @@ pub(super) fn build_byok_config_section(s: &CompanionState, k: &Kit) -> El {
             ] {
                 let active = s.openai_url_edit.text.trim().eq_ignore_ascii_case(url);
                 let target_url = url.to_string();
-                let btn = rusty_glass::components::Button::new(&scheme, &format!("byok-preset-{label}"), label)
-                    .size(rusty_glass::components::Size::ExtraSmall)
-                    .checked(active)
-                    .on_press(move |s: &mut CompanionState| {
-                        s.openai_url_edit = TextEdit::new(&target_url);
-                        s.commit_config(true);
-                    })
-                    .el(&mut preset_glass);
+                let btn = rusty_glass::components::Button::new(
+                    &scheme,
+                    &format!("byok-preset-{label}"),
+                    label,
+                )
+                .size(rusty_glass::components::Size::ExtraSmall)
+                .checked(active)
+                .on_press(move |s: &mut CompanionState| {
+                    s.openai_url_edit = TextEdit::new(&target_url);
+                    s.commit_config(true);
+                })
+                .el(&mut preset_glass);
                 presets = presets.child(btn);
             }
             preset_glass.el(presets)
@@ -1054,7 +1149,11 @@ pub(super) fn build_byok_config_section(s: &CompanionState, k: &Kit) -> El {
                     let test_btn = rusty_glass::components::Button::new(
                         &scheme,
                         "btn-test-byok",
-                        if s.byok_testing { "Testing…" } else { "Test API" },
+                        if s.byok_testing {
+                            "Testing…"
+                        } else {
+                            "Test API"
+                        },
                     )
                     .size(rusty_glass::components::Size::ExtraSmall)
                     .color(rusty_glass::material3::Role::Primary)
@@ -1066,4 +1165,3 @@ pub(super) fn build_byok_config_section(s: &CompanionState, k: &Kit) -> El {
                 .child(status_el),
         )
 }
-

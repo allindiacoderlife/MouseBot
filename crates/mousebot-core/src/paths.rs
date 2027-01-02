@@ -3,8 +3,16 @@ use std::path::PathBuf;
 
 /// Named in the instructions sent to models.
 pub const OS: &str = if cfg!(windows) { "Windows" } else { "macOS" };
-pub const TRANSCRIBE_LIB: &str = if cfg!(windows) { "transcribe.dll" } else { "libtranscribe.dylib" };
-pub const ONNX_LIB: &str = if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.dylib" };
+pub const TRANSCRIBE_LIB: &str = if cfg!(windows) {
+    "transcribe.dll"
+} else {
+    "libtranscribe.dylib"
+};
+pub const ONNX_LIB: &str = if cfg!(windows) {
+    "onnxruntime.dll"
+} else {
+    "libonnxruntime.dylib"
+};
 
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -41,5 +49,8 @@ fn settings_live_in_application_support_not_temp() {
     let path = crate::AppConfig::config_path();
     assert!(path.starts_with(home.join("Library/Application Support/MouseBot-Computer")));
     assert!(!path.starts_with(std::env::temp_dir()));
-    assert_eq!(local_data_root(), Some(home.join("Library/Application Support")));
+    assert_eq!(
+        local_data_root(),
+        Some(home.join("Library/Application Support"))
+    );
 }

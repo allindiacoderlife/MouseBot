@@ -1,6 +1,6 @@
-﻿use super::*;
 use super::theme::*;
 use super::widgets::*;
+use super::*;
 
 #[allow(dead_code)]
 pub(super) fn build_tests_pane(s: &CompanionState, k: &Kit) -> El {
@@ -130,7 +130,11 @@ pub(super) fn build_tests_pane(s: &CompanionState, k: &Kit) -> El {
         );
     } else {
         for (i, r) in s.test_results.iter().rev().enumerate() {
-            let accent = if r.passed { text_primary() } else { text_primary() };
+            let accent = if r.passed {
+                text_primary()
+            } else {
+                text_primary()
+            };
             let mut row_top = row()
                 .w_full()
                 .gap(8.0)
@@ -145,9 +149,12 @@ pub(super) fn build_tests_pane(s: &CompanionState, k: &Kit) -> El {
                         .min_w(0.0),
                 )
                 .child(
-                    text(format!("{:?} Â· {} steps Â· {} ms", r.mode, r.steps, r.duration_ms))
-                        .font(inter_style(11.0, 400.0).lh(14.0))
-                        .color(text_muted()),
+                    text(format!(
+                        "{:?} Â· {} steps Â· {} ms",
+                        r.mode, r.steps, r.duration_ms
+                    ))
+                    .font(inter_style(11.0, 400.0).lh(14.0))
+                    .color(text_muted()),
                 );
             if let Some(ref rid) = r.run_id {
                 let rid = rid.clone();
@@ -194,7 +201,9 @@ pub(super) fn build_tests_pane(s: &CompanionState, k: &Kit) -> El {
         .gap(16.0)
         .scroll(ScrollSpec::default())
         .child(header)
-        .child(section_card("Choose a test", col().w_full().gap(10.0).child(suite_row).child(custom_bar)))
+        .child(section_card(
+            "Choose a test",
+            col().w_full().gap(10.0).child(suite_row).child(custom_bar),
+        ))
         .child(section_card("Results", results_col))
 }
-

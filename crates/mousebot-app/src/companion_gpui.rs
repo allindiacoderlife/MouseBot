@@ -164,7 +164,8 @@ impl GpuiCompanion {
             }
         });
 
-        let goal_input = cx.new(|cx| InputState::new(w, cx).placeholder("What would you like to do?"));
+        let goal_input =
+            cx.new(|cx| InputState::new(w, cx).placeholder("What would you like to do?"));
         let model_input = cx.new(|cx| InputState::new(w, cx).default_value(cfg.model.clone()));
         let api = cfg.api();
         let openai_key_input = cx.new(|cx| {
@@ -449,9 +450,9 @@ impl GpuiCompanion {
             ..
         } = self.text_steerer.on_partial(&txt, true)
         {
-            self.deps
-                .hub
-                .send(SteerEvent::text_partial(full, delta, word_count).in_session(self.text_session));
+            self.deps.hub.send(
+                SteerEvent::text_partial(full, delta, word_count).in_session(self.text_session),
+            );
         }
     }
 
@@ -612,18 +613,21 @@ impl GpuiCompanion {
             .update(cx, |i, cx| i.set_value(api.openai_api_key.clone(), w, cx));
         self.openai_url_input
             .update(cx, |i, cx| i.set_value(api.openai_base_url.clone(), w, cx));
-        self.anthropic_key_input
-            .update(cx, |i, cx| i.set_value(api.anthropic_api_key.clone(), w, cx));
-        self.anthropic_url_input
-            .update(cx, |i, cx| i.set_value(api.anthropic_base_url.clone(), w, cx));
+        self.anthropic_key_input.update(cx, |i, cx| {
+            i.set_value(api.anthropic_api_key.clone(), w, cx)
+        });
+        self.anthropic_url_input.update(cx, |i, cx| {
+            i.set_value(api.anthropic_base_url.clone(), w, cx)
+        });
         self.gemini_key_input
             .update(cx, |i, cx| i.set_value(api.gemini_api_key.clone(), w, cx));
         self.gemini_url_input
             .update(cx, |i, cx| i.set_value(api.gemini_base_url.clone(), w, cx));
         self.ollama_url_input
             .update(cx, |i, cx| i.set_value(api.ollama_base_url.clone(), w, cx));
-        self.llamacpp_url_input
-            .update(cx, |i, cx| i.set_value(api.llamacpp_base_url.clone(), w, cx));
+        self.llamacpp_url_input.update(cx, |i, cx| {
+            i.set_value(api.llamacpp_base_url.clone(), w, cx)
+        });
         self.signout_confirm = None;
         self.remove_confirm = false;
         self.connection_note = None;
@@ -663,8 +667,12 @@ impl GpuiCompanion {
             let snap = harness.refresh_network_status(&cfg, true).await;
             crate::notch::wake();
             let summary = match &snap.status {
-                mousebot_core::NetworkStatus::Healthy { rtt_ms } => format!("Online · {} ms", rtt_ms),
-                mousebot_core::NetworkStatus::Degraded { rtt_ms, loss_pct, .. } => {
+                mousebot_core::NetworkStatus::Healthy { rtt_ms } => {
+                    format!("Online · {} ms", rtt_ms)
+                }
+                mousebot_core::NetworkStatus::Degraded {
+                    rtt_ms, loss_pct, ..
+                } => {
                     format!("Slow network · {} ms ({}% loss)", rtt_ms, loss_pct)
                 }
                 mousebot_core::NetworkStatus::Offline { .. } => {
@@ -686,7 +694,8 @@ impl GpuiCompanion {
         match store.clear_all() {
             Ok(_) => {
                 self.deps.new_session_signal.store(true, Ordering::SeqCst);
-                self.toast.done("Cleared saved memory and started fresh session");
+                self.toast
+                    .done("Cleared saved memory and started fresh session");
             }
             Err(e) => {
                 self.toast.error(format!("Could not clear memory: {e:#}"));
@@ -748,7 +757,11 @@ impl GpuiCompanion {
         let model = self.speech_model;
         let dll_path = std::path::Path::new(&self.cfg_snapshot.voice.transcribe_dll_path);
         let vad_path = std::path::Path::new(&self.cfg_snapshot.voice.vad_model_path);
-        let dll_supports_cohere2 = self.cfg_snapshot.voice.transcribe_dll_path.contains("voice-0.6")
+        let dll_supports_cohere2 = self
+            .cfg_snapshot
+            .voice
+            .transcribe_dll_path
+            .contains("voice-0.6")
             || self.voice_ui.backend_label.contains("0.6.");
         let runtime_ready = dll_path.is_file()
             && vad_path.is_file()

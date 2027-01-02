@@ -1,17 +1,17 @@
 use crate::discovery::{account_env, command_for_provider, resolve_executable, spawn_cli_command};
 use crate::types::{TurnDelta, TurnRequest, TurnResponse};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use mousebot_core::{ProviderKind, ReasoningEffort};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
-use tokio::sync::{mpsc, oneshot, Mutex, Notify};
+use tokio::sync::{Mutex, Notify, mpsc, oneshot};
 
 #[derive(Debug, Clone)]
 struct StandbySession {
@@ -95,7 +95,9 @@ impl WarmAcpClient {
                 };
 
                 // Server -> client RPC request (e.g. session/request_permission): deny cleanly so agy never runs shell/file tools itself!
-                if let (Some(req_id), Some(method)) = (msg.get("id"), msg.get("method").and_then(|m| m.as_str())) {
+                if let (Some(req_id), Some(method)) =
+                    (msg.get("id"), msg.get("method").and_then(|m| m.as_str()))
+                {
                     if method == "session/request_permission" {
                         let reject_option = msg
                             .pointer("/params/options")
@@ -103,7 +105,8 @@ impl WarmAcpClient {
                             .and_then(|arr| {
                                 arr.iter()
                                     .find(|opt| {
-                                        opt.get("kind").and_then(|k| k.as_str()) == Some("reject_once")
+                                        opt.get("kind").and_then(|k| k.as_str())
+                                            == Some("reject_once")
                                     })
                                     .and_then(|opt| opt.get("optionId").and_then(|v| v.as_str()))
                             });
@@ -154,9 +157,7 @@ impl WarmAcpClient {
                 // Notification: session/update (routed strictly by `params.sessionId` so a concurrent
                 // background pre-compaction sidecar session NEVER mixes chunks into the main session!)
                 if msg.get("method").and_then(|m| m.as_str()) == Some("session/update") {
-                    let update = msg
-                        .pointer("/params/update")
-                        .or_else(|| msg.get("params"));
+                    let update = msg.pointer("/params/update").or_else(|| msg.get("params"));
                     let msg_sid = msg
                         .pointer("/params/sessionId")
                         .or_else(|| msg.pointer("/params/update/sessionId"))
@@ -287,7 +288,12 @@ impl WarmAcpClient {
             let mut guard = self.stdin.lock().await;
             if let Err(e) = guard.write_all(format!("{}\n", payload).as_bytes()).await {
                 if is_prompt {
-                    let _ = self.inflight_prompt_id.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst);
+                    let _ = self.inflight_prompt_id.compare_exchange(
+                        id,
+                        0,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    );
                     self.prompt_done_notify.notify_waiters();
                 }
                 self.pending.lock().await.remove(&id);
@@ -295,7 +301,12 @@ impl WarmAcpClient {
             }
             if let Err(e) = guard.flush().await {
                 if is_prompt {
-                    let _ = self.inflight_prompt_id.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst);
+                    let _ = self.inflight_prompt_id.compare_exchange(
+                        id,
+                        0,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    );
                     self.prompt_done_notify.notify_waiters();
                 }
                 self.pending.lock().await.remove(&id);
@@ -322,7 +333,11 @@ impl WarmAcpClient {
                     self.prompt_done_notify.notify_waiters();
                     self.shutdown().await;
                 }
-                Err(anyhow!("ACP request '{}' timed out after {:?}", method, timeout))
+                Err(anyhow!(
+                    "ACP request '{}' timed out after {:?}",
+                    method,
+                    timeout
+                ))
             }
         }
     }
@@ -393,7 +408,10 @@ impl WarmAcpClient {
     ) -> Result<()> {
         let inferred = infer_effort_from_model(model).unwrap_or(effort);
         if let Some(ref existing) = *self.standby_session.lock().await {
-            if existing.model == model && existing.effort == inferred && existing.system_prompt == system_prompt {
+            if existing.model == model
+                && existing.effort == inferred
+                && existing.system_prompt == system_prompt
+            {
                 return Ok(());
             }
         }
@@ -522,9 +540,13 @@ impl WarmAcpClient {
         // of hitting "the running prompt is being cancelled; wait for it to finish".
         let mut force_new_session = req.new_session;
         if !force_new_session && self.inflight_prompt_id.load(Ordering::SeqCst) != 0 {
-            let drained = self.wait_for_inflight_drain(Duration::from_millis(850)).await;
+            let drained = self
+                .wait_for_inflight_drain(Duration::from_millis(850))
+                .await;
             if !drained {
-                tracing::info!("Previous ACP prompt still cancelling after 850ms; rotating to fresh session cleanly");
+                tracing::info!(
+                    "Previous ACP prompt still cancelling after 850ms; rotating to fresh session cleanly"
+                );
                 force_new_session = true;
             }
         }
@@ -537,10 +559,11 @@ impl WarmAcpClient {
                 let inferred = infer_effort_from_model(&req.model).unwrap_or(req.effort);
                 let popped = {
                     let mut guard = self.standby_session.lock().await;
-                    if guard
-                        .as_ref()
-                        .is_some_and(|st| st.model == req.model && st.effort == inferred && st.system_prompt == req.system_prompt)
-                    {
+                    if guard.as_ref().is_some_and(|st| {
+                        st.model == req.model
+                            && st.effort == inferred
+                            && st.system_prompt == req.system_prompt
+                    }) {
                         guard.take().map(|st| st.session_id)
                     } else {
                         None
@@ -548,7 +571,10 @@ impl WarmAcpClient {
                 };
 
                 let sid = if let Some(ready_sid) = popped {
-                    tracing::debug!("Using pre-warmed standby ACP session {} (0ms setup!)", ready_sid);
+                    tracing::debug!(
+                        "Using pre-warmed standby ACP session {} (0ms setup!)",
+                        ready_sid
+                    );
                     *self.current_model.lock().await = req.model.clone();
                     *self.current_effort.lock().await = inferred;
                     ready_sid
@@ -572,11 +598,12 @@ impl WarmAcpClient {
             };
 
             let mut content_blocks = Vec::new();
-            let prompt_text = if need_new && !self.supports_sys_prompt_append && !req.system_prompt.is_empty() {
-                format!("{}\n\n{}", req.system_prompt, req.prompt)
-            } else {
-                req.prompt.clone()
-            };
+            let prompt_text =
+                if need_new && !self.supports_sys_prompt_append && !req.system_prompt.is_empty() {
+                    format!("{}\n\n{}", req.system_prompt, req.prompt)
+                } else {
+                    req.prompt.clone()
+                };
             content_blocks.push(json!({ "type": "text", "text": prompt_text }));
 
             for img in &req.images {
@@ -649,7 +676,9 @@ impl WarmAcpClient {
                     );
                     if attempts == 1 {
                         // First retry: briefly wait for cancellation to settle on same session
-                        let drained = self.wait_for_inflight_drain(Duration::from_millis(350)).await;
+                        let drained = self
+                            .wait_for_inflight_drain(Duration::from_millis(350))
+                            .await;
                         if !drained {
                             tokio::time::sleep(Duration::from_millis(200)).await;
                         }

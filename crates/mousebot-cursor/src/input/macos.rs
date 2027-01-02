@@ -1,6 +1,6 @@
 //! CGEvent input and Accessibility window management. Coordinates are global points, top-left origin.
 use super::*;
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use mousebot_uia::ax;
 use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_graphics::{
@@ -39,7 +39,10 @@ pub(super) fn set_cursor_pos(x: i32, y: i32) {
 }
 
 fn point(x: i32, y: i32) -> CGPoint {
-    CGPoint { x: x as f64, y: y as f64 }
+    CGPoint {
+        x: x as f64,
+        y: y as f64,
+    }
 }
 
 /// A private source keeps keys the user is holding out of our events.
@@ -60,23 +63,56 @@ impl MouseButton {
     fn events(self) -> (CGMouseButton, CGEventType, CGEventType, CGEventType) {
         use CGEventType as T;
         match self {
-            Self::Left => (CGMouseButton::Left, T::LeftMouseDown, T::LeftMouseUp, T::LeftMouseDragged),
-            Self::Right => (CGMouseButton::Right, T::RightMouseDown, T::RightMouseUp, T::RightMouseDragged),
-            Self::Middle => (CGMouseButton::Center, T::OtherMouseDown, T::OtherMouseUp, T::OtherMouseDragged),
+            Self::Left => (
+                CGMouseButton::Left,
+                T::LeftMouseDown,
+                T::LeftMouseUp,
+                T::LeftMouseDragged,
+            ),
+            Self::Right => (
+                CGMouseButton::Right,
+                T::RightMouseDown,
+                T::RightMouseUp,
+                T::RightMouseDragged,
+            ),
+            Self::Middle => (
+                CGMouseButton::Center,
+                T::OtherMouseDown,
+                T::OtherMouseUp,
+                T::OtherMouseDragged,
+            ),
         }
     }
 }
 
-fn mouse(kind: CGEventType, button: CGMouseButton, x: i32, y: i32, clicks: i64, flags: CGEventFlags) -> Result<()> {
+fn mouse(
+    kind: CGEventType,
+    button: CGMouseButton,
+    x: i32,
+    y: i32,
+    clicks: i64,
+    flags: CGEventFlags,
+) -> Result<()> {
     let event = CGEvent::new_mouse_event(source().as_deref(), kind, point(x, y), button);
     if clicks > 0 {
-        CGEvent::set_integer_value_field(event.as_deref(), CGEventField::MouseEventClickState, clicks);
+        CGEvent::set_integer_value_field(
+            event.as_deref(),
+            CGEventField::MouseEventClickState,
+            clicks,
+        );
     }
     post(event, flags)
 }
 
 fn move_to(x: i32, y: i32) -> Result<()> {
-    mouse(CGEventType::MouseMoved, CGMouseButton::Left, x, y, 0, CGEventFlags(0))
+    mouse(
+        CGEventType::MouseMoved,
+        CGMouseButton::Left,
+        x,
+        y,
+        0,
+        CGEventFlags(0),
+    )
 }
 
 /// Holds keys and always releases them, even on an early return.
@@ -87,7 +123,10 @@ struct HeldKeys {
 
 impl HeldKeys {
     fn press(keys: Vec<u16>) -> Result<Self> {
-        let mut held = Self { keys: Vec::new(), flags: CGEventFlags(0) };
+        let mut held = Self {
+            keys: Vec::new(),
+            flags: CGEventFlags(0),
+        };
         for key in keys {
             held.flags |= modifier_flag(key).unwrap_or(CGEventFlags(0));
             held.keys.push(key);
@@ -118,7 +157,12 @@ struct Held {
 
 impl Held {
     fn press(button: MouseButton, x: i32, y: i32, keys: Vec<u16>) -> Result<Self> {
-        let mut held = Self { button, at: (x, y), down: false, keys: HeldKeys::press(keys)? };
+        let mut held = Self {
+            button,
+            at: (x, y),
+            down: false,
+            keys: HeldKeys::press(keys)?,
+        };
         if !held.keys.keys.is_empty() {
             pause(16);
         }
@@ -138,9 +182,18 @@ impl Held {
 }
 
 /// 3D viewports read the deltas, not the position.
-fn motion(kind: CGEventType, button: CGMouseButton, (x, y): (i32, i32), (dx, dy): (i32, i32), flags: CGEventFlags) -> Result<()> {
+fn motion(
+    kind: CGEventType,
+    button: CGMouseButton,
+    (x, y): (i32, i32),
+    (dx, dy): (i32, i32),
+    flags: CGEventFlags,
+) -> Result<()> {
     let event = CGEvent::new_mouse_event(source().as_deref(), kind, point(x, y), button);
-    for (field, delta) in [(CGEventField::MouseEventDeltaX, dx), (CGEventField::MouseEventDeltaY, dy)] {
+    for (field, delta) in [
+        (CGEventField::MouseEventDeltaX, dx),
+        (CGEventField::MouseEventDeltaY, dy),
+    ] {
         CGEvent::set_integer_value_field(event.as_deref(), field, delta as i64);
     }
     post(event, flags)
@@ -175,14 +228,18 @@ struct Watch<F> {
 
 impl<F: Fn() -> bool> Watch<F> {
     fn new(window: isize, cancelled: F) -> Self {
-        Self { app: mousebot_uia::window_pid(window), cancelled }
+        Self {
+            app: mousebot_uia::window_pid(window),
+            cancelled,
+        }
     }
 
     fn check(&self, action: &str) -> Result<()> {
         if (self.cancelled)() {
             bail!("{action} cancelled by user");
         }
-        if self.app.is_some() && ax::focused_app_pid().is_some_and(|front| Some(front) != self.app) {
+        if self.app.is_some() && ax::focused_app_pid().is_some_and(|front| Some(front) != self.app)
+        {
             bail!("Target app lost focus during {action}; released held inputs");
         }
         Ok(())
@@ -190,12 +247,18 @@ impl<F: Fn() -> bool> Watch<F> {
 }
 
 /// Puts the pointer back unless a surrounding batch will do it.
-struct RestorePointer(Option<(i32, i32)>, #[allow(dead_code)] SyntheticPointerGuard);
+struct RestorePointer(
+    Option<(i32, i32)>,
+    #[allow(dead_code)] SyntheticPointerGuard,
+);
 
 impl RestorePointer {
     fn new() -> Self {
         let in_batch = BATCH_CURSOR_STATE.lock().is_some();
-        Self(if in_batch { None } else { cursor_pos() }, SyntheticPointerGuard::enter())
+        Self(
+            if in_batch { None } else { cursor_pos() },
+            SyntheticPointerGuard::enter(),
+        )
     }
 }
 
@@ -215,9 +278,16 @@ fn check_target(expected: isize, x: i32, y: i32) -> Result<()> {
         .ok_or_else(|| anyhow!("Point ({x},{y}) is outside any visible window."))?;
     if expected != 0 && id != expected && mousebot_uia::window_pid(expected) != Some(pid) {
         let bounds = mousebot_uia::window_info(expected)
-            .map(|w| format!(" [{},{}..{},{}]", w.rect.left, w.rect.top, w.rect.right, w.rect.bottom))
+            .map(|w| {
+                format!(
+                    " [{},{}..{},{}]",
+                    w.rect.left, w.rect.top, w.rect.right, w.rect.bottom
+                )
+            })
             .unwrap_or_default();
-        bail!("Point ({x},{y}) is outside the observed window{bounds} or obscured. Use coordinates strictly inside the window bounds or refresh the UI.");
+        bail!(
+            "Point ({x},{y}) is outside the observed window{bounds} or obscured. Use coordinates strictly inside the window bounds or refresh the UI."
+        );
     }
     Ok(())
 }
@@ -241,7 +311,12 @@ pub fn mouse_click(window: isize, x: i32, y: i32, right: bool, double: bool) -> 
     check_target(window, x, y)?;
     focus_if_given(window);
     let _restore = RestorePointer::new();
-    let (cg, down, up, _) = if right { MouseButton::Right } else { MouseButton::Left }.events();
+    let (cg, down, up, _) = if right {
+        MouseButton::Right
+    } else {
+        MouseButton::Left
+    }
+    .events();
     move_to(x, y)?;
     for click in 1..=if double { 2 } else { 1 } {
         mouse(down, cg, x, y, click, CGEventFlags(0))?;
@@ -283,9 +358,15 @@ pub fn mouse_drag_cancellable<F: Fn() -> bool>(
     focus_if_given(window);
 
     let slow = relative || button != MouseButton::Left || !keys.is_empty();
-    let hold_ms = opts.hold_ms.unwrap_or(if slow { 36 } else { 14 }).clamp(6, 500);
+    let hold_ms = opts
+        .hold_ms
+        .unwrap_or(if slow { 36 } else { 14 })
+        .clamp(6, 500);
     let distance = ((tx - fx) as f64).hypot((ty - fy) as f64);
-    let steps = opts.steps.unwrap_or(((distance / 12.0).ceil() as i32).clamp(12, 48)).clamp(4, 120);
+    let steps = opts
+        .steps
+        .unwrap_or(((distance / 12.0).ceil() as i32).clamp(12, 48))
+        .clamp(4, 120);
     let step_ms = match opts.duration_ms {
         Some(total) => (total.clamp(20, 4000) / steps as u64).clamp(2, 60),
         None => opts.step_ms.unwrap_or(8).clamp(1, 50),
@@ -314,7 +395,12 @@ pub fn mouse_drag_cancellable<F: Fn() -> bool>(
 }
 
 /// Holds a key combination for `duration_ms`, clamped to 20..=5000. Returns the time held.
-pub fn hold_key<F: Fn() -> bool>(window: isize, combo: &str, duration_ms: u64, cancelled: F) -> Result<u64> {
+pub fn hold_key<F: Fn() -> bool>(
+    window: isize,
+    combo: &str,
+    duration_ms: u64,
+    cancelled: F,
+) -> Result<u64> {
     let keys = parse_keys(combo)?;
     require_access()?;
     focus_if_given(window);
@@ -324,7 +410,11 @@ pub fn hold_key<F: Fn() -> bool>(window: isize, combo: &str, duration_ms: u64, c
     let _held = HeldKeys::press(keys)?;
     while started.elapsed() < target {
         watch.check("hold_key")?;
-        std::thread::sleep(target.saturating_sub(started.elapsed()).min(Duration::from_millis(12)));
+        std::thread::sleep(
+            target
+                .saturating_sub(started.elapsed())
+                .min(Duration::from_millis(12)),
+        );
     }
     Ok(started.elapsed().as_millis() as u64)
 }
@@ -348,11 +438,18 @@ pub fn relative_move<F: Fn() -> bool>(
     let duration = duration_ms.clamp(16, 4000);
     let steps = ((duration / 8) as i32).clamp(4, 120);
     let step_ms = (duration / steps as u64).clamp(2, 40);
-    let (mut x, mut y) = cursor_pos().ok_or_else(|| anyhow!("macOS did not report the pointer position"))?;
+    let (mut x, mut y) =
+        cursor_pos().ok_or_else(|| anyhow!("macOS did not report the pointer position"))?;
     for delta in compute_eased_relative_steps(dx, dy, steps, easing) {
         watch.check("relative_move")?;
         (x, y) = (x + delta.0, y + delta.1);
-        motion(CGEventType::MouseMoved, CGMouseButton::Left, (x, y), delta, CGEventFlags(0))?;
+        motion(
+            CGEventType::MouseMoved,
+            CGMouseButton::Left,
+            (x, y),
+            delta,
+            CGEventFlags(0),
+        )?;
         pause(step_ms);
     }
     Ok(())
@@ -376,20 +473,24 @@ pub fn mouse_drag_drop_tracked(
     let mut held = Held::press(MouseButton::Left, fx, fy, Vec::new())?;
     pause(120);
 
-    let mut glide = |(ax, ay): (i32, i32), (bx, by): (i32, i32), steps: i32, ms: u64| -> Result<()> {
-        for i in 1..=steps {
-            let (x, y) = (ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps);
-            held.drag(x, y)?;
-            if let Some(c) = cursor {
-                c.follow(x, y);
+    let mut glide =
+        |(ax, ay): (i32, i32), (bx, by): (i32, i32), steps: i32, ms: u64| -> Result<()> {
+            for i in 1..=steps {
+                let (x, y) = (ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps);
+                held.drag(x, y)?;
+                if let Some(c) = cursor {
+                    c.follow(x, y);
+                }
+                pause(ms);
             }
-            pause(ms);
-        }
-        Ok(())
-    };
+            Ok(())
+        };
     let distance = ((tx - fx) as f64).hypot((ty - fy) as f64).max(1.0);
     let kick = (24.0 / distance).min(0.5);
-    let start = (fx + ((tx - fx) as f64 * kick) as i32, fy + ((ty - fy) as f64 * kick) as i32);
+    let start = (
+        fx + ((tx - fx) as f64 * kick) as i32,
+        fy + ((ty - fy) as f64 * kick) as i32,
+    );
     glide((fx, fy), start, 6, 10)?;
     if let Some(window) = dst_hwnd.filter(|&h| h != 0 && h != src_hwnd) {
         if let Some(el) = mousebot_uia::window_element(window) {
@@ -398,7 +499,12 @@ pub fn mouse_drag_drop_tracked(
         }
         pause(80);
     }
-    glide(start, (tx, ty), ((distance / 30.0).ceil() as i32).clamp(20, 44), 8)?;
+    glide(
+        start,
+        (tx, ty),
+        ((distance / 30.0).ceil() as i32).clamp(20, 44),
+        8,
+    )?;
     // Drop zones appear only after the item rests over them.
     pause(200);
     glide((tx, ty), (tx + 3, ty), 1, 40)?;
@@ -429,7 +535,9 @@ pub fn draw_paced(
         } else {
             subdivide_polyline(raw, 16.0)
         };
-        let [first, rest @ ..] = dense.as_slice() else { continue };
+        let [first, rest @ ..] = dense.as_slice() else {
+            continue;
+        };
         if rest.is_empty() {
             continue;
         }
@@ -474,14 +582,22 @@ pub fn mouse_scroll(window: isize, (x, y): (i32, i32), direction: &str, ticks: i
     move_to(x, y)?;
     pause(8);
     let event = CGEvent::new_scroll_wheel_event2(
-        source().as_deref(), CGScrollEventUnit::Line, 2, vertical, horizontal, 0,
+        source().as_deref(),
+        CGScrollEventUnit::Line,
+        2,
+        vertical,
+        horizontal,
+        0,
     );
     CGEvent::set_location(event.as_deref(), point(x, y));
     post(event, CGEventFlags(0))
 }
 
 fn key_event(key: u16, down: bool, flags: CGEventFlags) -> Result<()> {
-    post(CGEvent::new_keyboard_event(source().as_deref(), key, down), flags)
+    post(
+        CGEvent::new_keyboard_event(source().as_deref(), key, down),
+        flags,
+    )
 }
 
 /// Types any Unicode text, whatever the keyboard layout.
@@ -500,7 +616,11 @@ pub fn type_unicode_text(text: &str) -> Result<()> {
             let event = CGEvent::new_keyboard_event(source().as_deref(), key, down);
             if key == 0 {
                 unsafe {
-                    CGEvent::keyboard_set_unicode_string(event.as_deref(), units.len() as _, units.as_ptr());
+                    CGEvent::keyboard_set_unicode_string(
+                        event.as_deref(),
+                        units.len() as _,
+                        units.as_ptr(),
+                    );
                 }
             }
             post(event, CGEventFlags(0))?;
@@ -538,7 +658,9 @@ fn press_media_key(key: isize) -> Result<()> {
             key << 16 | (state << 8) as isize,
             -1,
         );
-        let event = event.and_then(|e| e.CGEvent()).ok_or_else(|| anyhow!("macOS could not create a media key event"))?;
+        let event = event
+            .and_then(|e| e.CGEvent())
+            .ok_or_else(|| anyhow!("macOS could not create a media key event"))?;
         CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
     }
     Ok(())
@@ -621,12 +743,42 @@ fn key_code(key: &str) -> Option<u16> {
         "right" => 124,
         "down" => 125,
         "up" => 126,
-        "a" => 0, "s" => 1, "d" => 2, "f" => 3, "h" => 4, "g" => 5, "z" => 6, "x" => 7,
-        "c" => 8, "v" => 9, "b" => 11, "q" => 12, "w" => 13, "e" => 14, "r" => 15, "y" => 16,
-        "t" => 17, "o" => 31, "u" => 32, "i" => 34, "p" => 35, "l" => 37, "j" => 38, "k" => 40,
-        "n" => 45, "m" => 46,
-        "1" => 18, "2" => 19, "3" => 20, "4" => 21, "5" => 23, "6" => 22, "7" => 26, "8" => 28,
-        "9" => 25, "0" => 29,
+        "a" => 0,
+        "s" => 1,
+        "d" => 2,
+        "f" => 3,
+        "h" => 4,
+        "g" => 5,
+        "z" => 6,
+        "x" => 7,
+        "c" => 8,
+        "v" => 9,
+        "b" => 11,
+        "q" => 12,
+        "w" => 13,
+        "e" => 14,
+        "r" => 15,
+        "y" => 16,
+        "t" => 17,
+        "o" => 31,
+        "u" => 32,
+        "i" => 34,
+        "p" => 35,
+        "l" => 37,
+        "j" => 38,
+        "k" => 40,
+        "n" => 45,
+        "m" => 46,
+        "1" => 18,
+        "2" => 19,
+        "3" => 20,
+        "4" => 21,
+        "5" => 23,
+        "6" => 22,
+        "7" => 26,
+        "8" => 28,
+        "9" => 25,
+        "0" => 29,
         "=" | "equal" | "equals" | "+" | "plus" => 24,
         "-" | "minus" | "hyphen" => 27,
         "]" | "rbracket" | "bracketright" | "closing square bracket" => 30,
@@ -643,12 +795,28 @@ fn key_code(key: &str) -> Option<u16> {
         "numpad+" | "numpadadd" | "add" => 69,
         "numpad/" | "numpaddivide" | "divide" => 75,
         "numpad-" | "numpadsubtract" | "subtract" => 78,
-        "numpad0" | "num0" => 82, "numpad1" | "num1" => 83, "numpad2" | "num2" => 84,
-        "numpad3" | "num3" => 85, "numpad4" | "num4" => 86, "numpad5" | "num5" => 87,
-        "numpad6" | "num6" => 88, "numpad7" | "num7" => 89, "numpad8" | "num8" => 91,
+        "numpad0" | "num0" => 82,
+        "numpad1" | "num1" => 83,
+        "numpad2" | "num2" => 84,
+        "numpad3" | "num3" => 85,
+        "numpad4" | "num4" => 86,
+        "numpad5" | "num5" => 87,
+        "numpad6" | "num6" => 88,
+        "numpad7" | "num7" => 89,
+        "numpad8" | "num8" => 91,
         "numpad9" | "num9" => 92,
-        "f1" => 122, "f2" => 120, "f3" => 99, "f4" => 118, "f5" => 96, "f6" => 97, "f7" => 98,
-        "f8" => 100, "f9" => 101, "f10" => 109, "f11" => 103, "f12" => 111,
+        "f1" => 122,
+        "f2" => 120,
+        "f3" => 99,
+        "f4" => 118,
+        "f5" => 96,
+        "f6" => 97,
+        "f7" => 98,
+        "f8" => 100,
+        "f9" => 101,
+        "f10" => 109,
+        "f11" => 103,
+        "f12" => 111,
         _ => return None,
     })
 }
@@ -668,7 +836,8 @@ pub fn manage_window_hwnd(hwnd: isize, action: WindowAction) -> Result<()> {
     if action == WindowAction::Focus && crate::screenshot::foreground_hwnd() == Some(hwnd) {
         return Ok(());
     }
-    let window = mousebot_uia::window_element(hwnd).ok_or_else(|| anyhow!("window is no longer open"))?;
+    let window =
+        mousebot_uia::window_element(hwnd).ok_or_else(|| anyhow!("window is no longer open"))?;
     match action {
         WindowAction::Minimize => {
             ax::set_flag(&window, "AXMinimized", true);
@@ -683,13 +852,28 @@ pub fn manage_window_hwnd(hwnd: isize, action: WindowAction) -> Result<()> {
         WindowAction::Maximize => {
             ax::set_flag(&window, "AXMinimized", false);
             // Fill the screen, not full-screen mode, which would move the window to its own Space.
-            let rect = mousebot_uia::window_info(hwnd).map(|w| w.rect).unwrap_or_default();
+            let rect = mousebot_uia::window_info(hwnd)
+                .map(|w| w.rect)
+                .unwrap_or_default();
             let (x, y) = rect.center();
             let (left, top, right, bottom) = crate::screenshot::usable_screen_at(x, y);
             let mut origin = point(left, top);
-            let mut size = CGSize { width: (right - left) as f64, height: (bottom - top) as f64 };
-            set_geometry(&window, "AXPosition", AXValueType::CGPoint, NonNull::from(&mut origin).cast());
-            set_geometry(&window, "AXSize", AXValueType::CGSize, NonNull::from(&mut size).cast());
+            let mut size = CGSize {
+                width: (right - left) as f64,
+                height: (bottom - top) as f64,
+            };
+            set_geometry(
+                &window,
+                "AXPosition",
+                AXValueType::CGPoint,
+                NonNull::from(&mut origin).cast(),
+            );
+            set_geometry(
+                &window,
+                "AXSize",
+                AXValueType::CGSize,
+                NonNull::from(&mut size).cast(),
+            );
         }
         WindowAction::Restore | WindowAction::Focus => {
             if ax::flag(&window, "AXMinimized") == Some(true) {
@@ -712,7 +896,12 @@ pub fn manage_window_hwnd(hwnd: isize, action: WindowAction) -> Result<()> {
 
 use objc2_application_services::{AXUIElement, AXValue, AXValueType};
 
-fn set_geometry(window: &AXUIElement, name: &str, kind: AXValueType, value: NonNull<std::ffi::c_void>) {
+fn set_geometry(
+    window: &AXUIElement,
+    name: &str,
+    kind: AXValueType,
+    value: NonNull<std::ffi::c_void>,
+) {
     if let Some(value) = unsafe { AXValue::new(kind, value) } {
         ax::set(window, name, &value);
     }
@@ -729,11 +918,21 @@ mod tests {
         assert_eq!(parse_keys("cmd++").unwrap(), vec![55, 24]);
         assert_eq!(parse_keys("ctrl+option+delete").unwrap(), vec![59, 58, 51]);
         assert!(parse_keys("cmd+nope").is_err() && parse_keys("").is_err());
-        let mut codes: Vec<_> = ('a'..='z').chain('0'..='9').map(|c| key_code(&c.to_string()).unwrap()).collect();
+        let mut codes: Vec<_> = ('a'..='z')
+            .chain('0'..='9')
+            .map(|c| key_code(&c.to_string()).unwrap())
+            .collect();
         codes.sort();
         codes.dedup();
         assert_eq!(codes.len(), 36);
-        for name in ["volume_up", "volume_down", "mute", "play_pause", "media_next", "media_prev"] {
+        for name in [
+            "volume_up",
+            "volume_down",
+            "mute",
+            "play_pause",
+            "media_next",
+            "media_prev",
+        ] {
             assert!(media_key(name).is_some(), "{name}");
         }
     }

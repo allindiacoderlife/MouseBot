@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use base64::Engine;
 use image::{ImageBuffer, Rgb, Rgba};
 use serde::{Deserialize, Serialize};
@@ -11,9 +11,9 @@ mod platform;
 #[path = "screenshot/macos.rs"]
 mod platform;
 
-pub(crate) use platform::{capture_scaled_bgra, foreground_hwnd, primary_screen, window_rect};
 #[cfg(target_os = "macos")]
 pub use platform::{can_record_screen, request_screen_recording};
+pub(crate) use platform::{capture_scaled_bgra, foreground_hwnd, primary_screen, window_rect};
 #[cfg(target_os = "macos")]
 pub(crate) use platform::{display_at, display_with_id_at, usable_screen_at};
 
@@ -146,10 +146,17 @@ fn resolve_scope_bounds(scope: ScreenshotScope) -> (Option<isize>, i32, i32, i32
             Some((hwnd, rect)) => (Some(hwnd), rect),
             None => (None, primary_screen()),
         },
-        ScreenshotScope::Screen => (None, fg.and_then(platform::screen_of).unwrap_or_else(primary_screen)),
-        ScreenshotScope::Region { left, top, width, height } => {
-            (None, (left, top, width.max(1), height.max(1)))
-        }
+        ScreenshotScope::Screen => (
+            None,
+            fg.and_then(platform::screen_of)
+                .unwrap_or_else(primary_screen),
+        ),
+        ScreenshotScope::Region {
+            left,
+            top,
+            width,
+            height,
+        } => (None, (left, top, width.max(1), height.max(1))),
     };
     (target, left, top, width, height)
 }
@@ -238,7 +245,10 @@ pub fn capture_screenshot_with_som(
     let (mut rgb, kept_som) = if !som_candidates.is_empty() {
         let mut pixmap = tiny_skia::Pixmap::new(out_w, out_h)
             .ok_or_else(|| anyhow!("failed to allocate Set-of-Mark pixmap"))?;
-        for (src, dst) in bgra.chunks_exact(4).zip(pixmap.data_mut().chunks_exact_mut(4)) {
+        for (src, dst) in bgra
+            .chunks_exact(4)
+            .zip(pixmap.data_mut().chunks_exact_mut(4))
+        {
             dst[0] = src[2];
             dst[1] = src[1];
             dst[2] = src[0];
@@ -251,7 +261,11 @@ pub fn capture_screenshot_with_som(
             som_candidates,
         );
         let mut rgb_bytes = vec![0u8; (out_w * out_h * 3) as usize];
-        for (src, dst) in pixmap.data().chunks_exact(4).zip(rgb_bytes.chunks_exact_mut(3)) {
+        for (src, dst) in pixmap
+            .data()
+            .chunks_exact(4)
+            .zip(rgb_bytes.chunks_exact_mut(3))
+        {
             dst[0] = src[0];
             dst[1] = src[1];
             dst[2] = src[2];
@@ -295,7 +309,8 @@ pub fn capture_screenshot_with_som(
     }
 
     let mut buf = Cursor::new(Vec::with_capacity((out_w * out_h / 4).max(4096) as usize));
-    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, resolution.jpeg_quality());
+    let mut enc =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, resolution.jpeg_quality());
     enc.encode_image(&rgb)?;
 
     let bytes = buf.into_inner();
@@ -347,7 +362,9 @@ pub fn capture_snippet_sized(
     if copy_to_clipboard || save_path.is_some() {
         let (target_hwnd, left, top, width, height) = resolve_scope_bounds(scope);
         let cap_w = max_dim.clamp(200, 1920);
-        let cap_h = ((cap_w as u64 * 9) / 16).max(cap_w as u64 * 3 / 4).min(1080) as u32;
+        let cap_h = ((cap_w as u64 * 9) / 16)
+            .max(cap_w as u64 * 3 / 4)
+            .min(1080) as u32;
         let (hi_w, hi_h) = fit_dimensions(width as u32, height as u32, cap_w, cap_h.max(cap_w));
         let bgra = capture_scaled_bgra(
             target_hwnd,
@@ -368,7 +385,9 @@ pub fn capture_snippet_sized(
 
         if let Some(raw_path) = save_path.map(str::trim).filter(|s| !s.is_empty()) {
             let path: PathBuf = if raw_path.eq_ignore_ascii_case("auto") {
-                let dir = mousebot_core::paths::config_root().join("MouseBot-Computer").join("snippets");
+                let dir = mousebot_core::paths::config_root()
+                    .join("MouseBot-Computer")
+                    .join("snippets");
                 let _ = std::fs::create_dir_all(&dir);
                 let ts = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -409,13 +428,34 @@ mod tests {
 
     #[test]
     fn parses_sub_480p_resolutions_and_preserves_aspect_ratio() {
-        assert_eq!(ScreenResolution::from_str_loose("96p"), ScreenResolution::P96);
-        assert_eq!(ScreenResolution::from_str_loose("144p"), ScreenResolution::P144);
-        assert_eq!(ScreenResolution::from_str_loose("120"), ScreenResolution::P144);
-        assert_eq!(ScreenResolution::from_str_loose("240p"), ScreenResolution::P240);
-        assert_eq!(ScreenResolution::from_str_loose("360p"), ScreenResolution::P360);
-        assert_eq!(ScreenResolution::from_str_loose("480p"), ScreenResolution::P480);
-        assert_eq!(ScreenResolution::from_str_loose("720p"), ScreenResolution::P720);
+        assert_eq!(
+            ScreenResolution::from_str_loose("96p"),
+            ScreenResolution::P96
+        );
+        assert_eq!(
+            ScreenResolution::from_str_loose("144p"),
+            ScreenResolution::P144
+        );
+        assert_eq!(
+            ScreenResolution::from_str_loose("120"),
+            ScreenResolution::P144
+        );
+        assert_eq!(
+            ScreenResolution::from_str_loose("240p"),
+            ScreenResolution::P240
+        );
+        assert_eq!(
+            ScreenResolution::from_str_loose("360p"),
+            ScreenResolution::P360
+        );
+        assert_eq!(
+            ScreenResolution::from_str_loose("480p"),
+            ScreenResolution::P480
+        );
+        assert_eq!(
+            ScreenResolution::from_str_loose("720p"),
+            ScreenResolution::P720
+        );
 
         let (w, h) = fit_dimensions(3862, 2110, 256, 144);
         assert!(w <= 256 && h <= 144 && w >= 240);
@@ -426,30 +466,46 @@ mod tests {
 /// white interior and nonwhite margins so we never recenter edits to an existing scene.
 impl ScreenshotResult {
     pub fn blank_paper(&self) -> Option<[i32; 4]> {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(&self.base64_data).ok()?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&self.base64_data)
+            .ok()?;
         let pixels = image::load_from_memory(&bytes).ok()?.to_rgb8();
         let (w, h) = pixels.dimensions();
-        if w < 48 || h < 48 { return None; }
-        let white = |x,y| pixels.get_pixel(x,y).0.iter().all(|v| *v >= 243);
-        let (cx,cy) = (w/2, h*3/5);
+        if w < 48 || h < 48 {
+            return None;
+        }
+        let white = |x, y| pixels.get_pixel(x, y).0.iter().all(|v| *v >= 243);
+        let (cx, cy) = (w / 2, h * 3 / 5);
         let mut l = cx;
         let mut r = cx;
         let mut t = cy;
         let mut b = cy;
-        while l > 0 && white(l-1,cy) { l -= 1; }
-        while r+1 < w && white(r+1,cy) { r += 1; }
-        while t > 0 && white(cx,t-1) { t -= 1; }
-        while b+1 < h && white(cx,b+1) { b += 1; }
-        if r-l < w/4 || b-t < h/4 || t < h/10 || l == 0 || r+1 == w || b+1 == h {
+        while l > 0 && white(l - 1, cy) {
+            l -= 1;
+        }
+        while r + 1 < w && white(r + 1, cy) {
+            r += 1;
+        }
+        while t > 0 && white(cx, t - 1) {
+            t -= 1;
+        }
+        while b + 1 < h && white(cx, b + 1) {
+            b += 1;
+        }
+        if r - l < w / 4 || b - t < h / 4 || t < h / 10 || l == 0 || r + 1 == w || b + 1 == h {
             return None;
         }
         // Ignore JPEG ringing on the edges and a small pointer over the page.
-        let area = (b-t-6) * (r-l-6);
-        let ink: usize = (t+3..b-3).map(|y| (l+3..r-3).filter(|&x| !white(x,y)).count()).sum();
-        if ink > (area / 1000) as usize { return None; }
-        let x = |v:u32| self.orig_left + v as i32 * self.orig_width / w as i32;
-        let y = |v:u32| self.orig_top + v as i32 * self.orig_height / h as i32;
-        Some([x(l+3), y(t+3), x(r-3), y(b-3)])
+        let area = (b - t - 6) * (r - l - 6);
+        let ink: usize = (t + 3..b - 3)
+            .map(|y| (l + 3..r - 3).filter(|&x| !white(x, y)).count())
+            .sum();
+        if ink > (area / 1000) as usize {
+            return None;
+        }
+        let x = |v: u32| self.orig_left + v as i32 * self.orig_width / w as i32;
+        let y = |v: u32| self.orig_top + v as i32 * self.orig_height / h as i32;
+        Some([x(l + 3), y(t + 3), x(r - 3), y(b - 3)])
     }
 
     /// Detects the exact painted canvas bounding box inside MS Paint (even when filled with
@@ -458,7 +514,9 @@ impl ScreenshotResult {
         if let Some(blank) = self.blank_paper() {
             return Some(blank);
         }
-        let bytes = base64::engine::general_purpose::STANDARD.decode(&self.base64_data).ok()?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&self.base64_data)
+            .ok()?;
         let pixels = image::load_from_memory(&bytes).ok()?.to_rgb8();
         let (w, h) = pixels.dimensions();
         if w < 64 || h < 64 {
@@ -516,6 +574,11 @@ impl ScreenshotResult {
         }
         let sx = |v: u32| self.orig_left + v as i32 * self.orig_width / w as i32;
         let sy = |v: u32| self.orig_top + v as i32 * self.orig_height / h as i32;
-        Some([sx(min_x + 2), sy(min_y + 2), sx(max_x.saturating_sub(2)), sy(max_y.saturating_sub(2))])
+        Some([
+            sx(min_x + 2),
+            sy(min_y + 2),
+            sx(max_x.saturating_sub(2)),
+            sy(max_y.saturating_sub(2)),
+        ])
     }
 }

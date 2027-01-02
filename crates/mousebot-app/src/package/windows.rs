@@ -25,21 +25,28 @@ pub fn installed_path() -> Result<PathBuf> {
 }
 
 pub fn updates_dir() -> Result<PathBuf> {
-    Ok(installed_path()?.parent().context("Missing installation folder")?.join("Updates"))
+    Ok(installed_path()?
+        .parent()
+        .context("Missing installation folder")?
+        .join("Updates"))
 }
 
 fn copy_app(source: &Path, target: &Path, shortcut: &Path) -> Result<()> {
     let folder = target.parent().context("Missing installation folder")?;
     fs::create_dir_all(folder).context("Could not create the installation directory")?;
-    fs::create_dir_all(shortcut.parent().context("Missing Start menu")?).context("Could not create the Start menu directory")?;
+    fs::create_dir_all(shortcut.parent().context("Missing Start menu")?)
+        .context("Could not create the Start menu directory")?;
     let temp = target.with_extension(format!("{}.tmp", std::process::id()));
-    fs::copy(source, &temp).context("Could not copy the application into the installation directory")?;
+    fs::copy(source, &temp)
+        .context("Could not copy the application into the installation directory")?;
     if let Err(err) = fs::rename(&temp, target) {
         let _ = fs::remove_file(&temp);
         return Err(err).context("Close MouseBot and try setup again");
     }
     unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().context("Could not initialize Windows shortcuts")?;
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+            .ok()
+            .context("Could not initialize Windows shortcuts")?;
         let result = (|| -> Result<()> {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.SetPath(&HSTRING::from(target))?;

@@ -172,7 +172,11 @@ pub fn verify_launch_effect(snap: &UiSnapshot, expected_needle: &str) -> Verific
         return VerificationCheck::verified("Window observed.");
     }
     let title_ok = snap.window.title.to_ascii_lowercase().contains(&needle);
-    let proc_ok = snap.window.process_name.to_ascii_lowercase().contains(&needle);
+    let proc_ok = snap
+        .window
+        .process_name
+        .to_ascii_lowercase()
+        .contains(&needle);
     let doc_ok = snap.nodes.iter().any(|n| {
         n.role == "doc"
             && n.value
@@ -209,10 +213,7 @@ pub fn verify_canvas_geometry_delta(changed_tiles: usize, global_mad: f32) -> Ve
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewApplyResult {
     Accepted,
-    DiscardedStale {
-        review_gen: u64,
-        current_gen: u64,
-    },
+    DiscardedStale { review_gen: u64, current_gen: u64 },
 }
 
 #[derive(Debug, Clone)]
@@ -301,7 +302,12 @@ impl VerificationTracker {
 
     pub fn snapshot(&self) -> (VerificationState, u64, u64, String) {
         let g = self.inner.read();
-        (g.state, g.execution_ms, g.verification_ms, g.last_evidence.clone())
+        (
+            g.state,
+            g.execution_ms,
+            g.verification_ms,
+            g.last_evidence.clone(),
+        )
     }
 }
 
@@ -335,26 +341,87 @@ mod tests {
             title: "Niko Omilana - YouTube".into(),
             ..Default::default()
         };
-        yt.nodes.push(node("e1", "btn", "Popular", None, Rect { left: 100, top: 200, right: 180, bottom: 230 }));
-        assert_eq!(verify_youtube_popular(&yt, "Niko Omilana").state, VerificationState::Checking);
+        yt.nodes.push(node(
+            "e1",
+            "btn",
+            "Popular",
+            None,
+            Rect {
+                left: 100,
+                top: 200,
+                right: 180,
+                bottom: 230,
+            },
+        ));
+        assert_eq!(
+            verify_youtube_popular(&yt, "Niko Omilana").state,
+            VerificationState::Checking
+        );
 
         yt.nodes[0].state = Some("selected".into());
-        assert_eq!(verify_youtube_popular(&yt, "Niko Omilana").state, VerificationState::Verified);
+        assert_eq!(
+            verify_youtube_popular(&yt, "Niko Omilana").state,
+            VerificationState::Verified
+        );
 
         let mut wa = UiSnapshot::default();
         wa.window = WindowInfo {
             hwnd: 2,
             title: "WhatsApp".into(),
-            rect: Rect { left: 0, top: 0, right: 1920, bottom: 1080 },
+            rect: Rect {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            },
             ..Default::default()
         };
-        wa.nodes.push(node("e10", "text", "Ahmed", None, Rect { left: 520, top: 60, right: 640, bottom: 90 }));
-        wa.nodes.push(node("e11", "edit", "Search or start a new chat", None, Rect { left: 40, top: 110, right: 380, bottom: 145 }));
+        wa.nodes.push(node(
+            "e10",
+            "text",
+            "Ahmed",
+            None,
+            Rect {
+                left: 520,
+                top: 60,
+                right: 640,
+                bottom: 90,
+            },
+        ));
+        wa.nodes.push(node(
+            "e11",
+            "edit",
+            "Search or start a new chat",
+            None,
+            Rect {
+                left: 40,
+                top: 110,
+                right: 380,
+                bottom: 145,
+            },
+        ));
         // Missing composer -> Checking, NOT Verified!
-        assert_eq!(verify_whatsapp_chat_ready(&wa, "Ahmed").state, VerificationState::Checking);
+        assert_eq!(
+            verify_whatsapp_chat_ready(&wa, "Ahmed").state,
+            VerificationState::Checking
+        );
 
-        wa.nodes.push(node("e68", "edit", "Type a message", None, Rect { left: 500, top: 980, right: 1700, bottom: 1020 }));
-        assert_eq!(verify_whatsapp_chat_ready(&wa, "Ahmed").state, VerificationState::Verified);
+        wa.nodes.push(node(
+            "e68",
+            "edit",
+            "Type a message",
+            None,
+            Rect {
+                left: 500,
+                top: 980,
+                right: 1700,
+                bottom: 1020,
+            },
+        ));
+        assert_eq!(
+            verify_whatsapp_chat_ready(&wa, "Ahmed").state,
+            VerificationState::Verified
+        );
     }
 
     #[test]
@@ -370,7 +437,13 @@ mod tests {
 
         // Late visual check from gen1 MUST be discarded!
         assert_eq!(
-            tracker.complete_background_check(hwnd, rev_gen, VerificationState::Verified, "old roof ok", 34000),
+            tracker.complete_background_check(
+                hwnd,
+                rev_gen,
+                VerificationState::Verified,
+                "old roof ok",
+                34000
+            ),
             ReviewApplyResult::DiscardedStale {
                 review_gen: gen1,
                 current_gen: gen2,
@@ -379,7 +452,13 @@ mod tests {
 
         // Fresh check on gen2 succeeds and keeps execution_ms separate from verification_ms!
         assert_eq!(
-            tracker.complete_background_check(500, gen2, VerificationState::Verified, "new house ok", 420),
+            tracker.complete_background_check(
+                500,
+                gen2,
+                VerificationState::Verified,
+                "new house ok",
+                420
+            ),
             ReviewApplyResult::Accepted
         );
         let (state, exec_ms, verify_ms, evidence) = tracker.snapshot();

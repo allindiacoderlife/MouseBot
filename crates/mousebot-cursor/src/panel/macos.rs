@@ -5,7 +5,8 @@ use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSColor, NSPanel, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSColor, NSPanel, NSWindowCollectionBehavior,
+    NSWindowStyleMask,
 };
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -15,8 +16,8 @@ use objc2_core_graphics::{
 use parking_lot::Mutex;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tiny_skia::Pixmap;
 
 /// Above menus and full-screen apps, like the Windows top-most overlay.
@@ -37,8 +38,14 @@ pub fn on_main(work: impl FnOnce(MainThreadMarker) + Send + 'static) {
 /// Converts a top-left global rectangle to AppKit's bottom-left one.
 fn flip(x: i32, y: i32, w: i32, h: i32, main_height: f64) -> CGRect {
     CGRect {
-        origin: CGPoint { x: x as f64, y: main_height - (y + h) as f64 },
-        size: CGSize { width: w as f64, height: h as f64 },
+        origin: CGPoint {
+            x: x as f64,
+            y: main_height - (y + h) as f64,
+        },
+        size: CGSize {
+            width: w as f64,
+            height: h as f64,
+        },
     }
 }
 
@@ -52,8 +59,17 @@ pub fn image_from_pixmap(pixmap: &Pixmap) -> Option<CFRetained<CGImage>> {
     let space = unsafe { CGColorSpace::with_name(Some(objc2_core_graphics::kCGColorSpaceSRGB)) }?;
     unsafe {
         CGImage::new(
-            w, h, 8, 32, w * 4, Some(&space), CGBitmapInfo(CGImageAlphaInfo::PremultipliedLast.0),
-            Some(&provider), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault,
+            w,
+            h,
+            8,
+            32,
+            w * 4,
+            Some(&space),
+            CGBitmapInfo(CGImageAlphaInfo::PremultipliedLast.0),
+            Some(&provider),
+            std::ptr::null(),
+            false,
+            CGColorRenderingIntent::RenderingIntentDefault,
         )
     }
 }
@@ -119,18 +135,28 @@ impl Panel {
             let panel = new_panel(mtm, &title);
             PANELS.with_borrow_mut(|all| all.insert(id, panel));
         });
-        Ok(Self { id, next: Arc::default() })
+        Ok(Self {
+            id,
+            next: Arc::default(),
+        })
     }
 
     pub fn present(&self, x: i32, y: i32, pixmap: &Pixmap, opacity: f32) {
-        let frame = Frame { x, y, pixmap: pixmap.clone(), opacity };
+        let frame = Frame {
+            x,
+            y,
+            pixmap: pixmap.clone(),
+            opacity,
+        };
         if self.next.lock().replace(frame).is_some() {
             return; // The main thread has yet to draw the frame this one replaces.
         }
         let next = Arc::clone(&self.next);
         self.with(move |panel| {
             let Some(f) = next.lock().take() else { return };
-            let Some(image) = image_from_pixmap(&f.pixmap) else { return };
+            let Some(image) = image_from_pixmap(&f.pixmap) else {
+                return;
+            };
             let rect = appkit_rect(f.x, f.y, f.pixmap.width() as i32, f.pixmap.height() as i32);
             show_image(panel, rect, &image, f.opacity);
         });
@@ -139,7 +165,13 @@ impl Panel {
     pub fn raise(&self) {}
 
     pub fn set_visible(&self, visible: bool) {
-        self.with(move |panel| if visible { panel.orderFrontRegardless() } else { panel.orderOut(None) });
+        self.with(move |panel| {
+            if visible {
+                panel.orderFrontRegardless()
+            } else {
+                panel.orderOut(None)
+            }
+        });
     }
 
     fn with(&self, work: impl FnOnce(&NSPanel) + Send + 'static) {

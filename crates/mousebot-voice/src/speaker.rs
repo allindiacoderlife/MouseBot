@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 use std::path::{Path, PathBuf};
@@ -289,17 +289,29 @@ mod tests {
         assert_eq!(verifier.enroll_sample("Ali", &owner2).unwrap(), 2);
 
         let v_owner = verifier.verify(&owner2, false);
-        assert!(matches!(v_owner, SpeakerVerdict::OwnerMatch { .. }), "{v_owner:?}");
+        assert!(
+            matches!(v_owner, SpeakerVerdict::OwnerMatch { .. }),
+            "{v_owner:?}"
+        );
 
         let v_other = verifier.verify(&other, false);
-        assert!(matches!(v_other, SpeakerVerdict::NonOwner { .. }), "{v_other:?}");
+        assert!(
+            matches!(v_other, SpeakerVerdict::NonOwner { .. }),
+            "{v_other:?}"
+        );
         assert!(!v_other.should_accept_for_capture());
 
         // Stop ALWAYS bypasses speaker verification even for non-owner!
-        assert_eq!(verifier.verify(&other, true), SpeakerVerdict::BypassedForStop);
+        assert_eq!(
+            verifier.verify(&other, true),
+            SpeakerVerdict::BypassedForStop
+        );
 
         // Profile round-trips to disk and deletes cleanly
-        let tmp = std::env::temp_dir().join(format!("mousebot-spk-{}.json", mousebot_core::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!(
+            "mousebot-spk-{}.json",
+            mousebot_core::Uuid::new_v4()
+        ));
         verifier.profile().unwrap().save(&tmp).unwrap();
         let loaded = SpeakerProfile::load(&tmp).unwrap();
         assert_eq!(loaded.owner_label, "Ali");

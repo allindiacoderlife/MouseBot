@@ -1,14 +1,14 @@
 use crate::discovery::{account_env, command_for_provider, resolve_executable, spawn_cli_command};
 use crate::types::{TurnDelta, TurnRequest, TurnResponse};
-use anyhow::{anyhow, Context, Result};
-use mousebot_core::{ByokConfig, ProviderKind};
+use anyhow::{Context, Result, anyhow};
 use base64::Engine;
-use serde_json::{json, Value};
+use mousebot_core::{ByokConfig, ProviderKind};
+use serde_json::{Value, json};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{Notify, mpsc};
 
 #[derive(Debug, Clone, Default)]
 pub struct CliTurnOptions {
@@ -46,7 +46,9 @@ pub async fn run_cli_turn_with_opts(
     // Also dispose of temporary screen captures when a steer drops this future.
     struct Scratch(std::path::PathBuf);
     impl Drop for Scratch {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
     let _cleanup = Scratch(workdir.clone());
 
@@ -57,7 +59,10 @@ pub async fn run_cli_turn_with_opts(
     };
 
     let combined_prompt = if matches!(kind, ProviderKind::Codex) {
-        format!("Produce the JSON input for a separate {} program. Its actions are implemented by MouseBot after you respond. Do not call CLI tools.\n{combined_prompt}", mousebot_core::paths::OS)
+        format!(
+            "Produce the JSON input for a separate {} program. Its actions are implemented by MouseBot after you respond. Do not call CLI tools.\n{combined_prompt}",
+            mousebot_core::paths::OS
+        )
     } else {
         combined_prompt
     };
@@ -66,7 +71,11 @@ pub async fn run_cli_turn_with_opts(
     let mut image_paths = Vec::new();
     for (i, img) in req.images.iter().enumerate() {
         if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&img.base64_data) {
-            let ext = if img.mime_type.contains("png") { "png" } else { "jpg" };
+            let ext = if img.mime_type.contains("png") {
+                "png"
+            } else {
+                "jpg"
+            };
             let p = workdir.join(format!("screen-{}.{}", i + 1, ext));
             if std::fs::write(&p, bytes).is_ok() {
                 image_paths.push(p);
@@ -197,11 +206,17 @@ pub async fn run_cli_turn_with_opts(
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
 
-    let mut child = cmd.spawn().with_context(|| format!("spawn {} failed", exe.display()))?;
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("spawn {} failed", exe.display()))?;
     if let Some(mut stdin) = child.stdin.take() {
         if !matches!(kind, ProviderKind::Grok) {
-            tokio::time::timeout(Duration::from_secs(10), stdin.write_all(combined_prompt.as_bytes()))
-                .await.context("Provider did not accept its prompt in time")??;
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                stdin.write_all(combined_prompt.as_bytes()),
+            )
+            .await
+            .context("Provider did not accept its prompt in time")??;
         }
         let _ = stdin.shutdown().await;
     }
@@ -219,9 +234,11 @@ pub async fn run_cli_turn_with_opts(
                     if let Ok(evt) = serde_json::from_str::<Value>(t) {
                         if evt.get("type").and_then(|v| v.as_str()) == Some("stream_event") {
                             if let Some(delta) = evt.pointer("/event/delta") {
-                                let dtype = delta.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                let dtype =
+                                    delta.get("type").and_then(|v| v.as_str()).unwrap_or("");
                                 if dtype == "thinking_delta" {
-                                    if let Some(th) = delta.get("thinking").and_then(|v| v.as_str()) {
+                                    if let Some(th) = delta.get("thinking").and_then(|v| v.as_str())
+                                    {
                                         thoughts.push_str(th);
                                         if let Some(ref tx) = delta_tx {
                                             let _ = tx.send(TurnDelta::Thought(th.to_string()));
@@ -288,9 +305,13 @@ pub async fn run_cli_turn_with_opts(
     // notch running indefinitely even after the response deadline expired.
     read_res.context("Provider took more than 45 seconds to respond")??;
     let status = tokio::time::timeout(Duration::from_secs(3), child.wait())
-        .await.context("Provider did not close after returning its response")??;
-    anyhow::ensure!(status.success() || !raw_text.trim().is_empty(),
-        "{} exited with {status}. Check sign-in under Settings → Providers.", kind.short_name());
+        .await
+        .context("Provider did not close after returning its response")??;
+    anyhow::ensure!(
+        status.success() || !raw_text.trim().is_empty(),
+        "{} exited with {status}. Check sign-in under Settings → Providers.",
+        kind.short_name()
+    );
     Ok(TurnResponse {
         raw_text,
         thoughts,
@@ -434,11 +455,7 @@ pub async fn run_byok_turn(
                 "contents": [{ "role": "user", "parts": parts }],
                 "generationConfig": { "temperature": 0.1 }
             });
-            let url = format!(
-                "{}/v1beta/models/{}:generateContent",
-                base,
-                req.model
-            );
+            let url = format!("{}/v1beta/models/{}:generateContent", base, req.model);
             let key = byok.gemini_api_key.trim();
             let resp = http
                 .post(url)
@@ -526,7 +543,10 @@ pub async fn test_byok_connection(
             let status = resp.status();
             if status.is_success() {
                 let json: Value = resp.json().await.unwrap_or(Value::Null);
-                let count = json.get("data").and_then(|d| d.as_array()).map_or(0, |a| a.len());
+                let count = json
+                    .get("data")
+                    .and_then(|d| d.as_array())
+                    .map_or(0, |a| a.len());
                 return Ok(format!(
                     "Connected · {}ms ({} models visible)",
                     started.elapsed().as_millis(),
@@ -535,27 +555,43 @@ pub async fn test_byok_connection(
             }
             // Some OpenAI-compatible gateways disable GET /models; fallback to a 1-token ping
             if status.as_u16() == 404 || status.as_u16() == 405 {
-                let ping_model = if model.trim().is_empty() { "gpt-4.1-mini" } else { model.trim() };
-                let mut ping_builder = http
-                    .post(format!("{}/chat/completions", base))
-                    .json(&json!({
-                        "model": ping_model,
-                        "max_tokens": 1,
-                        "messages": [{ "role": "user", "content": "ok" }]
-                    }));
+                let ping_model = if model.trim().is_empty() {
+                    "gpt-4.1-mini"
+                } else {
+                    model.trim()
+                };
+                let mut ping_builder =
+                    http.post(format!("{}/chat/completions", base))
+                        .json(&json!({
+                            "model": ping_model,
+                            "max_tokens": 1,
+                            "messages": [{ "role": "user", "content": "ok" }]
+                        }));
                 if !key.is_empty() {
                     ping_builder = ping_builder.bearer_auth(key);
                 }
                 let r2 = ping_builder.send().await?;
                 if r2.status().is_success() {
-                    return Ok(format!("Connected · {}ms ({})", started.elapsed().as_millis(), ping_model));
+                    return Ok(format!(
+                        "Connected · {}ms ({})",
+                        started.elapsed().as_millis(),
+                        ping_model
+                    ));
                 }
                 let st2 = r2.status();
                 let txt2 = redact_secret(&r2.text().await.unwrap_or_default(), key);
-                return Err(anyhow!("HTTP {} · {}", st2.as_u16(), txt2.chars().take(120).collect::<String>()));
+                return Err(anyhow!(
+                    "HTTP {} · {}",
+                    st2.as_u16(),
+                    txt2.chars().take(120).collect::<String>()
+                ));
             }
             let body = redact_secret(&resp.text().await.unwrap_or_default(), key);
-            Err(anyhow!("HTTP {} · {}", status.as_u16(), body.chars().take(120).collect::<String>()))
+            Err(anyhow!(
+                "HTTP {} · {}",
+                status.as_u16(),
+                body.chars().take(120).collect::<String>()
+            ))
         }
         ProviderKind::AnthropicByok => {
             let key = byok.anthropic_api_key.trim();
@@ -582,7 +618,10 @@ pub async fn test_byok_connection(
             let status = resp.status();
             if status.is_success() {
                 let json: Value = resp.json().await.unwrap_or(Value::Null);
-                let count = json.get("data").and_then(|d| d.as_array()).map_or(0, |a| a.len());
+                let count = json
+                    .get("data")
+                    .and_then(|d| d.as_array())
+                    .map_or(0, |a| a.len());
                 return Ok(format!(
                     "Connected · {}ms ({} models visible)",
                     started.elapsed().as_millis(),
@@ -590,7 +629,11 @@ pub async fn test_byok_connection(
                 ));
             }
             let body = redact_secret(&resp.text().await.unwrap_or_default(), key);
-            Err(anyhow!("HTTP {} · {}", status.as_u16(), body.chars().take(120).collect::<String>()))
+            Err(anyhow!(
+                "HTTP {} · {}",
+                status.as_u16(),
+                body.chars().take(120).collect::<String>()
+            ))
         }
         ProviderKind::GeminiByok => {
             let key = byok.gemini_api_key.trim();
@@ -613,7 +656,10 @@ pub async fn test_byok_connection(
             let status = resp.status();
             if status.is_success() {
                 let json: Value = resp.json().await.unwrap_or(Value::Null);
-                let count = json.get("models").and_then(|d| d.as_array()).map_or(0, |a| a.len());
+                let count = json
+                    .get("models")
+                    .and_then(|d| d.as_array())
+                    .map_or(0, |a| a.len());
                 return Ok(format!(
                     "Connected · {}ms ({} models visible)",
                     started.elapsed().as_millis(),
@@ -621,7 +667,11 @@ pub async fn test_byok_connection(
                 ));
             }
             let body = redact_secret(&resp.text().await.unwrap_or_default(), key);
-            Err(anyhow!("HTTP {} · {}", status.as_u16(), body.chars().take(120).collect::<String>()))
+            Err(anyhow!(
+                "HTTP {} · {}",
+                status.as_u16(),
+                body.chars().take(120).collect::<String>()
+            ))
         }
         _ => Err(anyhow!("API test is only for BYOK providers")),
     }

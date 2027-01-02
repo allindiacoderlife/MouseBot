@@ -1,17 +1,17 @@
 use crate::discovery::{account_env, command_for_provider, resolve_executable, spawn_cli_command};
 use crate::types::{ChatImage, TurnDelta, TurnRequest, TurnResponse};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use mousebot_core::{ProviderKind, ReasoningEffort};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
-use tokio::sync::{mpsc, oneshot, Mutex, Notify};
+use tokio::sync::{Mutex, Notify, mpsc, oneshot};
 
 #[derive(Debug, Clone)]
 struct StandbyThread {
@@ -187,7 +187,8 @@ impl WarmCodexClient {
                             let guard = active_bg.lock().await;
                             if let Some(active) = guard.as_ref() {
                                 if active.thread_id == tid {
-                                    let _ = active.delta_tx.send(TurnDelta::Text(delta.to_string()));
+                                    let _ =
+                                        active.delta_tx.send(TurnDelta::Text(delta.to_string()));
                                 }
                             }
                         }
@@ -261,11 +262,7 @@ impl WarmCodexClient {
                                         _ => true,
                                     }
                             });
-                            if matches_active {
-                                guard.take()
-                            } else {
-                                None
-                            }
+                            if matches_active { guard.take() } else { None }
                         };
                         if let Some(mut active) = finished {
                             if let Some(done_tx) = active.done_tx.take() {
@@ -491,9 +488,13 @@ impl WarmCodexClient {
 
         let mut force_new_thread = req.new_session;
         if !force_new_thread && self.active_turn.lock().await.is_some() {
-            let drained = self.wait_for_inflight_drain(Duration::from_millis(750)).await;
+            let drained = self
+                .wait_for_inflight_drain(Duration::from_millis(750))
+                .await;
             if !drained {
-                tracing::info!("Previous Codex turn still draining after 750ms; rotating to fresh thread");
+                tracing::info!(
+                    "Previous Codex turn still draining after 750ms; rotating to fresh thread"
+                );
                 force_new_thread = true;
             }
         }
@@ -687,7 +688,10 @@ fn codex_reasoning_summary(effort: ReasoningEffort) -> &'static str {
 }
 
 fn codex_base_instructions(system_prompt: &str) -> String {
-    let contract = format!("Produce ONLY one raw JSON object for the external MouseBot {} desktop runner. MouseBot executes all desktop actions after you respond. Never invoke built-in shell, file, patch, or MCP tools.", mousebot_core::paths::OS);
+    let contract = format!(
+        "Produce ONLY one raw JSON object for the external MouseBot {} desktop runner. MouseBot executes all desktop actions after you respond. Never invoke built-in shell, file, patch, or MCP tools.",
+        mousebot_core::paths::OS
+    );
     if system_prompt.trim().is_empty() {
         contract
     } else {

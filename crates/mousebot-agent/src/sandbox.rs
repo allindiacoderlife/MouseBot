@@ -1,5 +1,5 @@
 use crate::harness::AgentHarness;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use mousebot_core::AppConfig;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -52,10 +52,8 @@ pub struct SandboxHandle {
 impl SandboxHandle {
     pub fn spawn() -> Result<Self> {
         let exe = std::env::current_exe()?;
-        let state_file = std::env::temp_dir().join(format!(
-            "mousebot-sandbox-{}.json",
-            uuid::Uuid::new_v4()
-        ));
+        let state_file =
+            std::env::temp_dir().join(format!("mousebot-sandbox-{}.json", uuid::Uuid::new_v4()));
 
         let mut child = Command::new(exe)
             .arg("sandbox-window")
@@ -263,11 +261,16 @@ pub async fn run_sandbox_deterministic_tests(
     let pointer = mousebot_cursor::cursor_pos;
     let begin = Instant::now();
     let before = pointer();
-    let pressed = current_snap.find_node(None, Some("Increment Counter")).is_some_and(|n| {
-        let (x,y) = n.center();
-        mousebot_cursor::mouse_click(sandbox.hwnd, x, y, false, false).is_ok()
-    });
-    while pressed && begin.elapsed() < Duration::from_millis(350) && sandbox.state().counter <= st.counter {
+    let pressed = current_snap
+        .find_node(None, Some("Increment Counter"))
+        .is_some_and(|n| {
+            let (x, y) = n.center();
+            mousebot_cursor::mouse_click(sandbox.hwnd, x, y, false, false).is_ok()
+        });
+    while pressed
+        && begin.elapsed() < Duration::from_millis(350)
+        && sandbox.state().counter <= st.counter
+    {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let after = pointer();
@@ -275,7 +278,9 @@ pub async fn run_sandbox_deterministic_tests(
     let stationary = before.is_some() && before == after;
     results.push(TestCaseResult {
         name: "Targeted click that leaves the pointer in place".into(),
-        mode: TestMode::Sandbox, passed: pressed && clicked && stationary, steps: 1,
+        mode: TestMode::Sandbox,
+        passed: pressed && clicked && stationary,
+        steps: 1,
         duration_ms: begin.elapsed().as_millis() as u64,
         details: format!("Counter advanced: {clicked}. Pointer unchanged: {stationary}."),
         run_id: None,
@@ -303,7 +308,10 @@ pub async fn run_test_case(
     };
     if mode == TestMode::Sandbox && sandbox.is_none() {
         return TestCaseResult {
-            name, mode, passed: false, steps: 0,
+            name,
+            mode,
+            passed: false,
+            steps: 0,
             duration_ms: started.elapsed().as_millis() as u64,
             details: "Could not open the sandbox. Desktop left untouched.".into(),
             run_id: None,

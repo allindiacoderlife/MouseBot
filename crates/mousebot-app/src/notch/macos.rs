@@ -3,14 +3,14 @@ use super::*;
 use crate::companion::CompanionState;
 use mousebot_cursor::panel::{image_from_pixmap, new_panel, on_main, show_image};
 use objc2::rc::Retained;
-use objc2::{define_class, msg_send, AnyThread, MainThreadMarker, MainThreadOnly};
+use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSEvent, NSPanel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use parking_lot::Mutex;
 use rune::{AppHandle, Shortcut, ShortcutId, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use std::cell::RefCell;
 use std::sync::atomic::AtomicU32;
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 
 pub(super) use mousebot_cursor::panel::escape_down;
 
@@ -105,7 +105,10 @@ impl NotchView {
 
 fn create(mtm: MainThreadMarker, open_companion: Arc<AtomicBool>, quit: Arc<AtomicBool>) {
     if let Some(screen) = NSScreen::screens(mtm).firstObject() {
-        BACKING_SCALE.store((screen.backingScaleFactor() as f32).to_bits(), Ordering::Relaxed);
+        BACKING_SCALE.store(
+            (screen.backingScaleFactor() as f32).to_bits(),
+            Ordering::Relaxed,
+        );
     }
     let panel = new_panel(mtm, "MouseBot Dynamic Notch");
     let view: Retained<NotchView> = unsafe { msg_send![NotchView::alloc(mtm), init] };
@@ -151,7 +154,9 @@ fn create(mtm: MainThreadMarker, open_companion: Arc<AtomicBool>, quit: Arc<Atom
 
 pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     let (tx, rx) = channel();
-    INPUT.set(tx).map_err(|_| anyhow!("The notch is already running"))?;
+    INPUT
+        .set(tx)
+        .map_err(|_| anyhow!("The notch is already running"))?;
     let (open_companion, quit) = (Arc::clone(&shared.open_companion), Arc::clone(&shared.quit));
     on_main(move |mtm| create(mtm, open_companion, quit));
     wake();
@@ -159,7 +164,10 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     let mut next_frame = Instant::now();
     let mut next_check = Instant::now();
     loop {
-        let animating = state_slot().lock().as_ref().is_some_and(|st| st.timer_running);
+        let animating = state_slot()
+            .lock()
+            .as_ref()
+            .is_some_and(|st| st.timer_running);
         let deadline = if animating { next_frame } else { next_check };
         match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok(input) => handle(input),
@@ -255,14 +263,23 @@ pub(super) fn present(
         return; // The main thread has yet to draw the frame this one replaces.
     }
     on_main(|mtm| {
-        let Some((frame, scale)) = NEXT_FRAME.lock().take() else { return };
-        let Some(screen) = NSScreen::screens(mtm).firstObject() else { return };
+        let Some((frame, scale)) = NEXT_FRAME.lock().take() else {
+            return;
+        };
+        let Some(screen) = NSScreen::screens(mtm).firstObject() else {
+            return;
+        };
         let backing = (screen.backingScaleFactor() as f32).max(1.0);
         if BACKING_SCALE.swap(backing.to_bits(), Ordering::Relaxed) != backing.to_bits() {
             wake();
         }
-        let Some(image) = image_from_pixmap(&frame) else { return };
-        let size = NSSize::new(frame.width() as f64 / scale as f64, frame.height() as f64 / scale as f64);
+        let Some(image) = image_from_pixmap(&frame) else {
+            return;
+        };
+        let size = NSSize::new(
+            frame.width() as f64 / scale as f64,
+            frame.height() as f64 / scale as f64,
+        );
         let rect = below_camera(screen.frame(), screen.safeAreaInsets().top, size);
         UI.with_borrow(|ui| {
             if let Some((panel, _)) = ui {
@@ -284,20 +301,31 @@ fn below_camera(screen: NSRect, camera: f64, size: NSSize) -> NSRect {
 
 fn parse_hotkey(spec: &str) -> Result<Shortcut> {
     anyhow::ensure!(spec.contains('+'), "Include Cmd, Ctrl, Option or Shift");
-    spec.parse().map_err(|_| anyhow!("Use Cmd, Ctrl, Shift or Option with Space, a letter, number or function key"))
+    spec.parse().map_err(|_| {
+        anyhow!("Use Cmd, Ctrl, Shift or Option with Space, a letter, number or function key")
+    })
 }
 
 /// Global shortcuts need Rune's running event loop, so the companion hands over its handle.
 pub fn attach(handle: AppHandle<CompanionState>) {
-    let hotkeys = state_slot().lock().as_ref().map(|st| st.shared.config.read().hotkeys.clone());
+    let hotkeys = state_slot()
+        .lock()
+        .as_ref()
+        .map(|st| st.shared.config.read().hotkeys.clone());
     let hotkeys = hotkeys.unwrap_or_default();
     let (chord, lens) = (hotkeys.toggle_notch, hotkeys.dive_lens);
-    if !parse_hotkey(&lens).is_ok_and(|key| handle.register_shortcut(key, |_, _| send(Input::Lens)).is_ok()) {
+    if !parse_hotkey(&lens).is_ok_and(|key| {
+        handle
+            .register_shortcut(key, |_, _| send(Input::Lens))
+            .is_ok()
+    }) {
         tracing::debug!("Dive Lens shortcut {lens} unavailable.");
     }
     *HOTKEY.lock() = Some((handle, None));
     if let Err(e) = rebind("", &chord) {
-        tracing::warn!("Shortcut {chord} unavailable ({e}). Click the notch or change it in Controls.");
+        tracing::warn!(
+            "Shortcut {chord} unavailable ({e}). Click the notch or change it in Controls."
+        );
     }
 }
 
@@ -308,7 +336,9 @@ pub fn registered() -> bool {
 pub fn rebind(previous: &str, requested: &str) -> Result<()> {
     let chord = parse_hotkey(requested)?;
     let mut slot = HOTKEY.lock();
-    let (handle, id) = slot.as_mut().ok_or_else(|| anyhow!("The notch is still starting"))?;
+    let (handle, id) = slot
+        .as_mut()
+        .ok_or_else(|| anyhow!("The notch is still starting"))?;
     if id.is_some() && parse_hotkey(previous).ok().as_ref() == Some(&chord) {
         return Ok(());
     }
@@ -334,10 +364,22 @@ mod tests {
 
     #[test]
     fn validates_shortcuts() {
-        for valid in ["Alt+Shift+Space", "Cmd+Shift+K", " Ctrl + alt + k ", "Shift+F9"] {
+        for valid in [
+            "Alt+Shift+Space",
+            "Cmd+Shift+K",
+            " Ctrl + alt + k ",
+            "Shift+F9",
+        ] {
             assert!(parse_hotkey(valid).is_ok(), "{valid}");
         }
-        for invalid in ["", "Alt", "A", "Alt+Shift+X+Y", "Ctrl+Ctrl+K", "Alt+Unknown"] {
+        for invalid in [
+            "",
+            "Alt",
+            "A",
+            "Alt+Shift+X+Y",
+            "Ctrl+Ctrl+K",
+            "Alt+Unknown",
+        ] {
             assert!(parse_hotkey(invalid).is_err(), "{invalid}");
         }
     }

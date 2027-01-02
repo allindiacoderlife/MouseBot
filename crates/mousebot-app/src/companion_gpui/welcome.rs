@@ -21,7 +21,11 @@ pub(super) fn render_welcome(
             .gap(px(14.))
             .child(super::mousebot_logo(68.))
             .child(bold("Welcome to MouseBot", 30., p.ink))
-            .child(text("Say what you want done on this computer.", 14., p.muted))
+            .child(text(
+                "Say what you want done on this computer.",
+                14.,
+                p.muted,
+            ))
             .child(
                 ActionButton::new(
                     "welcome-next-0",
@@ -43,8 +47,12 @@ pub(super) fn render_welcome(
                 cx.listener(|this, &m: &SpeechModel, _, cx| this.choose_speech_model(m, cx)),
             );
             let action = if let Some(pct) = s.installing {
-                text(format!("Installing {} · {pct}%", s.speech_model.label()), 13., p.ink)
-                    .into_any_element()
+                text(
+                    format!("Installing {} · {pct}%", s.speech_model.label()),
+                    13.,
+                    p.ink,
+                )
+                .into_any_element()
             } else if !s.speech_installed {
                 ActionButton::new(
                     "welcome-install-voice",
@@ -149,8 +157,7 @@ pub(super) fn render_welcome(
                         "welcome-back",
                         "Back",
                         cx.listener(|this, _, _, cx| {
-                            this.setup_page =
-                                this.setup_page.map(|n| n.saturating_sub(1));
+                            this.setup_page = this.setup_page.map(|n| n.saturating_sub(1));
                             cx.notify();
                         }),
                     )

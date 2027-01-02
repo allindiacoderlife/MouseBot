@@ -1,6 +1,6 @@
-use super::*;
 use super::theme::*;
 use super::widgets::*;
+use super::*;
 
 pub(super) fn build_top_composer(s: &CompanionState, k: &Kit) -> El {
     let scheme = glass_scheme();
@@ -25,7 +25,11 @@ pub(super) fn build_top_composer(s: &CompanionState, k: &Kit) -> El {
     let mic_btn = rusty_glass::components::Button::new(
         &scheme,
         "btn-voice",
-        if s.voice_ui.listening { "Listening" } else { "Voice" },
+        if s.voice_ui.listening {
+            "Listening"
+        } else {
+            "Voice"
+        },
     )
     .icon(&ICON_MIC)
     .size(rusty_glass::components::Size::Small)
@@ -51,9 +55,13 @@ pub(super) fn build_top_composer(s: &CompanionState, k: &Kit) -> El {
         .child(el().grow(1.0).shrink().min_w(0.0).child(input))
         .child(composer_glass.el(actions));
 
-    let message = if s.live_status.running { Some(&s.live_status.status_text) }
-        else if !s.voice_ui.partial_transcript.is_empty() { Some(&s.voice_ui.partial_transcript) }
-        else { s.toast.as_ref() };
+    let message = if s.live_status.running {
+        Some(&s.live_status.status_text)
+    } else if !s.voice_ui.partial_transcript.is_empty() {
+        Some(&s.voice_ui.partial_transcript)
+    } else {
+        s.toast.as_ref()
+    };
     let mut panel = col().w_full().px(24.).pb(22.).pt(10.).gap(10.);
     if let Some(ref cli_boot) = s.cli_startup {
         panel = panel.child(
@@ -138,22 +146,39 @@ pub(super) fn build_top_composer(s: &CompanionState, k: &Kit) -> El {
                 .child({
                     let scheme = glass_scheme();
                     let mut lens_glass = s.glass.group("lens-clear-glass");
-                    let btn = rusty_glass::components::Button::new(&scheme, "btn-clear-lens", "Clear")
-                        .size(rusty_glass::components::Size::ExtraSmall)
-                        .on_press(|s: &mut CompanionState| s.clear_lens())
-                        .el(&mut lens_glass);
+                    let btn =
+                        rusty_glass::components::Button::new(&scheme, "btn-clear-lens", "Clear")
+                            .size(rusty_glass::components::Size::ExtraSmall)
+                            .on_press(|s: &mut CompanionState| s.clear_lens())
+                            .el(&mut lens_glass);
                     lens_glass.el(row().child(btn))
                 }),
         );
     }
     if s.live_status.running && !s.live_status.thinking_text.is_empty() {
-        panel = panel.child(text(format!("Thinking  Â·  {}", s.live_status.thinking_text))
-            .font(inter_style(13., 500.)).color(text_primary()).truncate());
+        panel = panel.child(
+            text(format!("Thinking  Â·  {}", s.live_status.thinking_text))
+                .font(inter_style(13., 500.))
+                .color(text_primary())
+                .truncate(),
+        );
     }
     if let Some(msg) = message {
-        panel = panel.child(text(msg.clone()).font(inter_style(12., 450.)).color(text_muted()).truncate());
+        panel = panel.child(
+            text(msg.clone())
+                .font(inter_style(12., 450.))
+                .color(text_muted())
+                .truncate(),
+        );
     }
-    panel.child(top_row.px(12.).py(12.).fill(bg_surface()).radius(18.).border(1.,border_strong()))
+    panel.child(
+        top_row
+            .px(12.)
+            .py(12.)
+            .fill(bg_surface())
+            .radius(18.)
+            .border(1., border_strong()),
+    )
 }
 
 pub(super) fn build_timeline_pane(s: &CompanionState, _k: &Kit) -> El {
@@ -164,26 +189,70 @@ pub(super) fn build_timeline_pane(s: &CompanionState, _k: &Kit) -> El {
         .or_else(|| s.runs.last());
 
     let Some(run) = selected else {
-        return col().grow(1.).w_full().center().gap(12.)
+        return col()
+            .grow(1.)
+            .w_full()
+            .center()
+            .gap(12.)
             .child(crate::art::light(460., 1.))
-            .child(text("What can I do for you?").font(inter_style(25., 560.)).color(text_primary()))
-            .child(field_label(&format!("Type below or press {} to speak.", s.cfg_snapshot.hotkeys.toggle_notch)));
+            .child(
+                text("What can I do for you?")
+                    .font(inter_style(25., 560.))
+                    .color(text_primary()),
+            )
+            .child(field_label(&format!(
+                "Type below or press {} to speak.",
+                s.cfg_snapshot.hotkeys.toggle_notch
+            )));
     };
 
     let run_id = run.run_id.clone();
     let json_id = run_id.clone();
-    let state = match run.success { Some(true) => "Completed", Some(false) => "Stopped", None => "Running" };
+    let state = match run.success {
+        Some(true) => "Completed",
+        Some(false) => "Stopped",
+        None => "Running",
+    };
     let is_latest = s.runs.last().is_some_and(|l| l.run_id == run.run_id);
     let shown_model = if is_latest && run.model != s.cfg_snapshot.model {
-        format!("{} (next: {})", short_model(&run.model), s.cfg_snapshot.model_display_name())
+        format!(
+            "{} (next: {})",
+            short_model(&run.model),
+            s.cfg_snapshot.model_display_name()
+        )
     } else {
         short_model(&run.model)
     };
-    let header = row().w_full().pl(28.).pr(196.).py(20.).gap(8.).items_center()
-        .child(col().grow(1.).shrink().min_w(0.).gap(6.)
-            .child(text(run.goal.clone()).font(inter_style(20., 600.).lh(26.)).color(text_primary()).truncate())
-            .child(text(format!("{}   Â·   {}   Â·   {:.2} s", state, shown_model, run.total_ms.unwrap_or(0) as f64 / 1000.))
-                .font(inter_style(12., 450.)).color(text_dim())))
+    let header = row()
+        .w_full()
+        .pl(28.)
+        .pr(196.)
+        .py(20.)
+        .gap(8.)
+        .items_center()
+        .child(
+            col()
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .gap(6.)
+                .child(
+                    text(run.goal.clone())
+                        .font(inter_style(20., 600.).lh(26.))
+                        .color(text_primary())
+                        .truncate(),
+                )
+                .child(
+                    text(format!(
+                        "{}   Â·   {}   Â·   {:.2} s",
+                        state,
+                        shown_model,
+                        run.total_ms.unwrap_or(0) as f64 / 1000.
+                    ))
+                    .font(inter_style(12., 450.))
+                    .color(text_dim()),
+                ),
+        )
         .child({
             let scheme = glass_scheme();
             let mut hdr_glass = s.glass.group("timeline-header-actions");
@@ -200,16 +269,25 @@ pub(super) fn build_timeline_pane(s: &CompanionState, _k: &Kit) -> El {
                 .icon(&ICON_COPY)
                 .size(rusty_glass::components::Size::ExtraSmall)
                 .on_press(move |s: &mut CompanionState| {
-                    if let Some(r) = s.runs.iter().find(|r| r.run_id == run_id) { s.copy_text(&r.to_markdown(), "Markdown"); }
+                    if let Some(r) = s.runs.iter().find(|r| r.run_id == run_id) {
+                        s.copy_text(&r.to_markdown(), "Markdown");
+                    }
                 })
                 .el(&mut hdr_glass);
             let copy_json_btn = rusty_glass::components::Button::new(&scheme, "copy-json", "JSON")
                 .size(rusty_glass::components::Size::ExtraSmall)
                 .on_press(move |s: &mut CompanionState| {
-                    if let Some(r) = s.runs.iter().find(|r| r.run_id == json_id) { s.copy_text(&r.to_json_pretty(), "JSON"); }
+                    if let Some(r) = s.runs.iter().find(|r| r.run_id == json_id) {
+                        s.copy_text(&r.to_json_pretty(), "JSON");
+                    }
                 })
                 .el(&mut hdr_glass);
-            hdr_glass.el(row().gap(6.0).items_center().child(details_btn).child(copy_md_btn).child(copy_json_btn))
+            hdr_glass.el(row()
+                .gap(6.0)
+                .items_center()
+                .child(details_btn)
+                .child(copy_md_btn)
+                .child(copy_json_btn))
         });
 
     let mut feed = col().w_full().px(24.0).py(16.0).gap(10.0);
@@ -218,22 +296,51 @@ pub(super) fn build_timeline_pane(s: &CompanionState, _k: &Kit) -> El {
             let (label, body) = match ev.kind {
                 TraceEventKind::RunStarted => ("You", ev.content.trim_start_matches("Goal: ")),
                 TraceEventKind::ContextHandoff => ("Handoff", ev.content.as_str()),
-                TraceEventKind::WordSteer => ("Update", ev.content.split(" | New:").next()
-                    .unwrap_or_default().trim_start_matches("Full: ").trim_matches('"')),
-                TraceEventKind::ModelThought if ev.title == "Plan Thought" => ("Thinking", ev.content.as_str()),
+                TraceEventKind::WordSteer => (
+                    "Update",
+                    ev.content
+                        .split(" | New:")
+                        .next()
+                        .unwrap_or_default()
+                        .trim_start_matches("Full: ")
+                        .trim_matches('"'),
+                ),
+                TraceEventKind::ModelThought if ev.title == "Plan Thought" => {
+                    ("Thinking", ev.content.as_str())
+                }
                 TraceEventKind::ToolResult => ("Action", ev.content.as_str()),
                 TraceEventKind::Error => ("Error", ev.content.as_str()),
                 TraceEventKind::RunCompleted => ("Done", ev.content.as_str()),
                 TraceEventKind::RunCancelled => ("Stopped", ev.content.as_str()),
                 _ => continue,
             };
-            let mut item = row().w_full().gap(18.).px(6.).py(16.)
-                .border_sides([1.,0.,0.,0.],border_subtle())
-                .child(text(label).w(65.).font(inter_style(13.,550.).lh(21.)).color(text_dim()))
-                .child(text(body.to_owned()).grow(1.).shrink().min_w(0.).wrap()
-                    .font(inter_style(14.,450.).lh(21.)).color(text_primary()));
+            let mut item = row()
+                .w_full()
+                .gap(18.)
+                .px(6.)
+                .py(16.)
+                .border_sides([1., 0., 0., 0.], border_subtle())
+                .child(
+                    text(label)
+                        .w(65.)
+                        .font(inter_style(13., 550.).lh(21.))
+                        .color(text_dim()),
+                )
+                .child(
+                    text(body.to_owned())
+                        .grow(1.)
+                        .shrink()
+                        .min_w(0.)
+                        .wrap()
+                        .font(inter_style(14., 450.).lh(21.))
+                        .color(text_primary()),
+                );
             if let Some(ms) = ev.duration_ms {
-                item = item.child(text(format!("{ms} ms")).font(inter_style(11.,450.).lh(21.)).color(text_dim()));
+                item = item.child(
+                    text(format!("{ms} ms"))
+                        .font(inter_style(11., 450.).lh(21.))
+                        .color(text_dim()),
+                );
             }
             feed = feed.child(item);
             continue;
@@ -242,7 +349,9 @@ pub(super) fn build_timeline_pane(s: &CompanionState, _k: &Kit) -> El {
             TraceEventKind::ContextHandoff => (text_primary(), "HANDOFF"),
             TraceEventKind::ReadinessCheck => (text_muted(), "READY"),
             TraceEventKind::LocalDecision => (text_primary(), "LOCAL"),
-            TraceEventKind::WordSteer | TraceEventKind::UserUtterance => (text_primary(), "3-WORD STEER"),
+            TraceEventKind::WordSteer | TraceEventKind::UserUtterance => {
+                (text_primary(), "3-WORD STEER")
+            }
             TraceEventKind::DomChangeSteer => (text_primary(), "DOM EVENT"),
             TraceEventKind::DomSnapshot => (text_muted(), "UIA DOM"),
             TraceEventKind::ModelThought => (text_primary(), "THOUGHT"),
@@ -296,7 +405,12 @@ pub(super) fn build_timeline_pane(s: &CompanionState, _k: &Kit) -> El {
                             .variant(ButtonVariant::GhostMuted)
                             .control_size(ControlSize::Small)
                             .on_press(move |s: &mut CompanionState| {
-                                if let Some(ev) = s.runs.iter().flat_map(|r| &r.events).find(|e| e.id == event_id) {
+                                if let Some(ev) = s
+                                    .runs
+                                    .iter()
+                                    .flat_map(|r| &r.events)
+                                    .find(|e| e.id == event_id)
+                                {
                                     s.copy_text(&ev.to_markdown(), &copy_lbl);
                                 }
                             })
@@ -352,9 +466,12 @@ pub(super) fn build_timeline_pane(s: &CompanionState, _k: &Kit) -> El {
                 .w_full()
                 .child(feed.w_full().h_full().scroll(ScrollSpec::default()))
                 .child(
-                    rusty_glass::scroll_edge(rusty_glass::Edge::Top, bg_void(), 36.0, 0.0)
-                        .pin(Some(0.0), Some(0.0), Some(0.0), None),
+                    rusty_glass::scroll_edge(rusty_glass::Edge::Top, bg_void(), 36.0, 0.0).pin(
+                        Some(0.0),
+                        Some(0.0),
+                        Some(0.0),
+                        None,
+                    ),
                 ),
         )
 }
-

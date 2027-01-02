@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use chrono::{Local, NaiveDateTime, TimeZone};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -90,7 +90,12 @@ impl MemoryStore {
     /// `recent-tabs.json`, and all topic notes in `notes/`) and re-initializes clean headers.
     pub fn clear_all(&self) -> Result<usize> {
         let mut cleared = 0usize;
-        for name in ["scratchpad.md", "memory.md", "session-log.md", "recent-tabs.json"] {
+        for name in [
+            "scratchpad.md",
+            "memory.md",
+            "session-log.md",
+            "recent-tabs.json",
+        ] {
             let p = self.root.join(name);
             if p.is_file() && fs::remove_file(&p).is_ok() {
                 cleared += 1;
@@ -115,14 +120,20 @@ impl MemoryStore {
         let key = key.trim();
         let content = content.trim();
         if key.is_empty() || content.is_empty() {
-            return Err(anyhow!("memory_save requires non-empty 'key' and 'content'"));
+            return Err(anyhow!(
+                "memory_save requires non-empty 'key' and 'content'"
+            ));
         }
         let stamp = Local::now().format("%Y-%m-%d %H:%M").to_string();
         match kind.trim().to_ascii_lowercase().as_str() {
             "scratchpad" | "scratch" | "task" => {
                 let path = self.root.join("scratchpad.md");
                 let existing = fs::read_to_string(&path).unwrap_or_default();
-                let updated = upsert_markdown_section(&existing, key, &format!("_Updated {}_\n{}", stamp, content));
+                let updated = upsert_markdown_section(
+                    &existing,
+                    key,
+                    &format!("_Updated {}_\n{}", stamp, content),
+                );
                 fs::write(&path, updated)?;
                 Ok(format!("Saved '{}' to scratchpad.md", key))
             }
@@ -156,7 +167,11 @@ impl MemoryStore {
             let stamp = Local::now().format("%Y-%m-%d %H:%M:%S");
             let g_clean = goal.replace('\n', " ");
             let s_clean = summary.replace('\n', " ");
-            let _ = writeln!(f, "- [{}] **Goal**: {} | **Result**: {}", stamp, g_clean, s_clean);
+            let _ = writeln!(
+                f,
+                "- [{}] **Goal**: {} | **Result**: {}",
+                stamp, g_clean, s_clean
+            );
         }
     }
 
@@ -204,7 +219,17 @@ impl MemoryStore {
                 w.len() >= 2
                     && !matches!(
                         *w,
-                        "the" | "and" | "for" | "that" | "this" | "with" | "from" | "what" | "was" | "were" | "did"
+                        "the"
+                            | "and"
+                            | "for"
+                            | "that"
+                            | "this"
+                            | "with"
+                            | "from"
+                            | "what"
+                            | "was"
+                            | "were"
+                            | "did"
                     )
             })
             .map(|w| w.to_string())
@@ -312,7 +337,9 @@ impl MemoryStore {
         let mut preserved_url = clean_url.clone();
         let mut preserved_host = host.clone();
         if let Some(pos) = visits.iter().position(|v| {
-            let same_host = host.is_some() && v.host == host && v.tab_title.eq_ignore_ascii_case(&effective_tab);
+            let same_host = host.is_some()
+                && v.host == host
+                && v.tab_title.eq_ignore_ascii_case(&effective_tab);
             let same_tab = !eff_low.is_empty()
                 && v.tab_title.to_ascii_lowercase() == eff_low
                 && v.process_name.eq_ignore_ascii_case(process_name.trim());
@@ -389,13 +416,17 @@ impl MemoryStore {
                 continue;
             }
             if !visit.tab_title.is_empty()
-                && !titles.iter().any(|t: &String| t.eq_ignore_ascii_case(&visit.tab_title))
+                && !titles
+                    .iter()
+                    .any(|t: &String| t.eq_ignore_ascii_case(&visit.tab_title))
             {
                 titles.push(visit.tab_title.clone());
             }
             let stripped = strip_browser_space_prefix(&visit.window_title);
             if !stripped.is_empty()
-                && !titles.iter().any(|t: &String| t.eq_ignore_ascii_case(&stripped))
+                && !titles
+                    .iter()
+                    .any(|t: &String| t.eq_ignore_ascii_case(&stripped))
             {
                 titles.push(stripped);
             }
@@ -417,7 +448,8 @@ impl MemoryStore {
                 .rev()
                 .take(4)
                 .map(|(h, b)| {
-                    let body_short: String = b.trim().replace('\n', " ").chars().take(150).collect();
+                    let body_short: String =
+                        b.trim().replace('\n', " ").chars().take(150).collect();
                     format!("- {}: {}", h.trim_start_matches('#').trim(), body_short)
                 })
                 .collect();
@@ -438,7 +470,8 @@ impl MemoryStore {
                 .take(4)
                 .map(|(h, b)| {
                     let clean_h = h.trim_start_matches('#').trim();
-                    let body_short: String = b.trim().replace('\n', " ").chars().take(120).collect();
+                    let body_short: String =
+                        b.trim().replace('\n', " ").chars().take(120).collect();
                     format!("- {}: {}", clean_h, body_short)
                 })
                 .collect();
@@ -464,7 +497,9 @@ impl MemoryStore {
                     }
                 })
                 .collect();
-            out.push_str("[RECENT TABS & APPS (last 30m — prefer switch_tab over opening duplicate tabs)]: ");
+            out.push_str(
+                "[RECENT TABS & APPS (last 30m — prefer switch_tab over opening duplicate tabs)]: ",
+            );
             out.push_str(&items.join(" | "));
             out.push('\n');
         }
@@ -590,7 +625,13 @@ fn parse_session_log_age_secs(line: &str, now_epoch: i64) -> Option<i64> {
 fn sanitize_slug(raw: &str) -> String {
     let slug: String = raw
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect();
     let trimmed = slug.trim_matches('-');
     if trimmed.is_empty() {
@@ -679,13 +720,25 @@ mod tests {
         let store = MemoryStore::in_dir(dir.clone());
 
         store
-            .save("memory", "Message for Ahmad", "Tell Ahmad the build ships at 8 PM sharp.")
+            .save(
+                "memory",
+                "Message for Ahmad",
+                "Tell Ahmad the build ships at 8 PM sharp.",
+            )
             .unwrap();
         store
-            .save("scratchpad", "Active Task", "Step 1: check Gmail, Step 2: reply to Ahmad")
+            .save(
+                "scratchpad",
+                "Active Task",
+                "Step 1: check Gmail, Step 2: reply to Ahmad",
+            )
             .unwrap();
         store
-            .save("scratchpad", "Active Task", "Step 2: reply to Ahmad on WhatsApp")
+            .save(
+                "scratchpad",
+                "Active Task",
+                "Step 2: reply to Ahmad on WhatsApp",
+            )
             .unwrap();
         store.append_session_turn("Open Gmail", "Summarized 4 emails including NayaPay.");
 
@@ -734,7 +787,9 @@ mod tests {
         assert!(!ctx2.contains("MouseBot"));
 
         // Verify clear_all wipes scratchpad, long-term memory, session log, notes, and recent tabs!
-        store.save("note", "Project Ideas", "Some saved topic note").unwrap();
+        store
+            .save("note", "Project Ideas", "Some saved topic note")
+            .unwrap();
         let cleared = store.clear_all().unwrap();
         assert!(cleared >= 4);
         assert!(store.search("Ahmad", 5).unwrap().is_empty());
