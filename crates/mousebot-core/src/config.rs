@@ -16,6 +16,8 @@ pub enum ProviderKind {
     OpenAiByok,
     AnthropicByok,
     GeminiByok,
+    Ollama,
+    LlamaCpp,
 }
 
 impl ProviderKind {
@@ -45,6 +47,8 @@ impl ProviderKind {
             ProviderKind::OpenAiByok,
             ProviderKind::AnthropicByok,
             ProviderKind::GeminiByok,
+            ProviderKind::Ollama,
+            ProviderKind::LlamaCpp,
         ]
     }
 
@@ -61,6 +65,8 @@ impl ProviderKind {
             ProviderKind::OpenAiByok => "openai-byok",
             ProviderKind::AnthropicByok => "anthropic-byok",
             ProviderKind::GeminiByok => "gemini-byok",
+            ProviderKind::Ollama => "ollama",
+            ProviderKind::LlamaCpp => "llama-cpp",
         }
     }
 
@@ -77,6 +83,8 @@ impl ProviderKind {
             ProviderKind::OpenAiByok => "OpenAI (BYOK)",
             ProviderKind::AnthropicByok => "Anthropic (BYOK)",
             ProviderKind::GeminiByok => "Gemini (BYOK)",
+            ProviderKind::Ollama => "Ollama (Local)",
+            ProviderKind::LlamaCpp => "llama.cpp (Local)",
         }
     }
 
@@ -93,6 +101,8 @@ impl ProviderKind {
             ProviderKind::OpenAiByok => "OpenAI",
             ProviderKind::AnthropicByok => "Anthropic",
             ProviderKind::GeminiByok => "Gemini",
+            ProviderKind::Ollama => "Ollama",
+            ProviderKind::LlamaCpp => "llama.cpp",
         }
     }
 
@@ -109,6 +119,8 @@ impl ProviderKind {
             "openai" | "openai-byok" => Some(ProviderKind::OpenAiByok),
             "anthropic" | "anthropic-byok" => Some(ProviderKind::AnthropicByok),
             "gemini" | "gemini-byok" => Some(ProviderKind::GeminiByok),
+            "ollama" | "local-ollama" => Some(ProviderKind::Ollama),
+            "llama-cpp" | "llamacpp" | "llama.cpp" | "llama" => Some(ProviderKind::LlamaCpp),
             _ => None,
         }
     }
@@ -116,8 +128,16 @@ impl ProviderKind {
     pub fn is_byok(&self) -> bool {
         matches!(
             self,
-            ProviderKind::OpenAiByok | ProviderKind::AnthropicByok | ProviderKind::GeminiByok
+            ProviderKind::OpenAiByok
+                | ProviderKind::AnthropicByok
+                | ProviderKind::GeminiByok
+                | ProviderKind::Ollama
+                | ProviderKind::LlamaCpp
         )
+    }
+
+    pub fn is_local(&self) -> bool {
+        matches!(self, ProviderKind::Ollama | ProviderKind::LlamaCpp)
     }
 }
 
@@ -528,7 +548,15 @@ fn find_handy_q8_nemotron() -> Option<String> {
     None
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+fn default_ollama_url() -> String {
+    "http://127.0.0.1:11434/v1".to_string()
+}
+
+fn default_llamacpp_url() -> String {
+    "http://127.0.0.1:8080/v1".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ByokConfig {
     #[serde(default)]
     pub openai_api_key: String,
@@ -542,6 +570,25 @@ pub struct ByokConfig {
     pub gemini_api_key: String,
     #[serde(default)]
     pub gemini_base_url: String,
+    #[serde(default = "default_ollama_url")]
+    pub ollama_base_url: String,
+    #[serde(default = "default_llamacpp_url")]
+    pub llamacpp_base_url: String,
+}
+
+impl Default for ByokConfig {
+    fn default() -> Self {
+        Self {
+            openai_api_key: String::new(),
+            openai_base_url: String::new(),
+            anthropic_api_key: String::new(),
+            anthropic_base_url: String::new(),
+            gemini_api_key: String::new(),
+            gemini_base_url: String::new(),
+            ollama_base_url: default_ollama_url(),
+            llamacpp_base_url: default_llamacpp_url(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

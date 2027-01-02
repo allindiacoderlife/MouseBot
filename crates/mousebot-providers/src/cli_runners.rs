@@ -310,14 +310,35 @@ pub async fn run_byok_turn(
         .build()?;
 
     let raw_text = match kind {
-        ProviderKind::OpenAiByok => {
-            if byok.openai_api_key.trim().is_empty() {
-                return Err(anyhow!("OpenAI API key is empty — set it in Settings"));
-            }
-            let base = if byok.openai_base_url.trim().is_empty() {
-                "https://api.openai.com/v1"
-            } else {
-                byok.openai_base_url.trim_end_matches('/')
+        ProviderKind::OpenAiByok | ProviderKind::Ollama | ProviderKind::LlamaCpp => {
+            let (key, base) = match kind {
+                ProviderKind::Ollama => (
+                    "",
+                    if byok.ollama_base_url.trim().is_empty() {
+                        "http://127.0.0.1:11434/v1"
+                    } else {
+                        byok.ollama_base_url.trim_end_matches('/')
+                    },
+                ),
+                ProviderKind::LlamaCpp => (
+                    "",
+                    if byok.llamacpp_base_url.trim().is_empty() {
+                        "http://127.0.0.1:8080/v1"
+                    } else {
+                        byok.llamacpp_base_url.trim_end_matches('/')
+                    },
+                ),
+                _ => {
+                    if byok.openai_api_key.trim().is_empty() {
+                        return Err(anyhow!("OpenAI API key is empty — set it in Settings"));
+                    }
+                    let base = if byok.openai_base_url.trim().is_empty() {
+                        "https://api.openai.com/v1"
+                    } else {
+                        byok.openai_base_url.trim_end_matches('/')
+                    };
+                    (byok.openai_api_key.trim(), base)
+                }
             };
             let mut user_parts = vec![json!({ "type": "text", "text": req.prompt })];
             for img in &req.images {
@@ -334,13 +355,11 @@ pub async fn run_byok_turn(
                 ],
                 "temperature": 0.1
             });
-            let key = byok.openai_api_key.trim();
-            let resp = http
-                .post(format!("{}/chat/completions", base))
-                .bearer_auth(key)
-                .json(&body)
-                .send()
-                .await?;
+            let mut req_builder = http.post(format!("{}/chat/completions", base)).json(&body);
+            if !key.is_empty() {
+                req_builder = req_builder.bearer_auth(key);
+            }
+            let resp = req_builder.send().await?;
             let resp: Value = crate::byok::ensure_success(resp, key).await?.json().await?;
             resp.pointer("/choices/0/message/content")
                 .and_then(|v| v.as_str())
@@ -465,19 +484,42 @@ pub async fn test_byok_connection(
         .build()?;
 
     match kind {
-        ProviderKind::OpenAiByok => {
-            let key = byok.openai_api_key.trim();
-            if key.is_empty() {
-                return Err(anyhow!("Enter an OpenAI API key first"));
-            }
-            let base = if byok.openai_base_url.trim().is_empty() {
-                "https://api.openai.com/v1"
-            } else {
-                byok.openai_base_url.trim_end_matches('/')
+        ProviderKind::OpenAiByok | ProviderKind::Ollama | ProviderKind::LlamaCpp => {
+            let (key, base) = match kind {
+                ProviderKind::Ollama => (
+                    "",
+                    if byok.ollama_base_url.trim().is_empty() {
+                        "http://127.0.0.1:11434/v1"
+                    } else {
+                        byok.ollama_base_url.trim_end_matches('/')
+                    },
+                ),
+                ProviderKind::LlamaCpp => (
+                    "",
+                    if byok.llamacpp_base_url.trim().is_empty() {
+                        "http://127.0.0.1:8080/v1"
+                    } else {
+                        byok.llamacpp_base_url.trim_end_matches('/')
+                    },
+                ),
+                _ => {
+                    let key = byok.openai_api_key.trim();
+                    if key.is_empty() {
+                        return Err(anyhow!("Enter an OpenAI API key first"));
+                    }
+                    let base = if byok.openai_base_url.trim().is_empty() {
+                        "https://api.openai.com/v1"
+                    } else {
+                        byok.openai_base_url.trim_end_matches('/')
+                    };
+                    (key, base)
+                }
             };
-            let resp = http
-                .get(format!("{}/models", base))
-                .bearer_auth(key)
+            let mut req_builder = http.get(format!("{}/models", base));
+            if !key.is_empty() {
+                req_builder = req_builder.bearer_auth(key);
+            }
+            let resp = req_builder
                 .send()
                 .await
                 .with_context(|| format!("Failed to reach {}/models", base))?;
@@ -494,16 +536,17 @@ pub async fn test_byok_connection(
             // Some OpenAI-compatible gateways disable GET /models; fallback to a 1-token ping
             if status.as_u16() == 404 || status.as_u16() == 405 {
                 let ping_model = if model.trim().is_empty() { "gpt-4.1-mini" } else { model.trim() };
-                let r2 = http
+                let mut ping_builder = http
                     .post(format!("{}/chat/completions", base))
-                    .bearer_auth(key)
                     .json(&json!({
                         "model": ping_model,
                         "max_tokens": 1,
                         "messages": [{ "role": "user", "content": "ok" }]
-                    }))
-                    .send()
-                    .await?;
+                    }));
+                if !key.is_empty() {
+                    ping_builder = ping_builder.bearer_auth(key);
+                }
+                let r2 = ping_builder.send().await?;
                 if r2.status().is_success() {
                     return Ok(format!("Connected · {}ms ({})", started.elapsed().as_millis(), ping_model));
                 }

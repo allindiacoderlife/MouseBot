@@ -52,6 +52,8 @@ pub(crate) struct GpuiCompanion {
     pub(super) anthropic_url_input: Entity<InputState>,
     pub(super) gemini_key_input: Entity<InputState>,
     pub(super) gemini_url_input: Entity<InputState>,
+    pub(super) ollama_url_input: Entity<InputState>,
+    pub(super) llamacpp_url_input: Entity<InputState>,
     pub(super) account_name_input: Entity<InputState>,
 
     // Scroll handles
@@ -179,6 +181,16 @@ impl GpuiCompanion {
                 .placeholder("https://generativelanguage.googleapis.com")
                 .default_value(api.gemini_base_url.clone())
         });
+        let ollama_url_input = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder("http://127.0.0.1:11434/v1")
+                .default_value(api.ollama_base_url.clone())
+        });
+        let llamacpp_url_input = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder("http://127.0.0.1:8080/v1")
+                .default_value(api.llamacpp_base_url.clone())
+        });
         let account_name_input = cx.new(|cx| InputState::new(w, cx).placeholder("Account name"));
 
         // Subscribe to goal_input Enter/Change
@@ -198,6 +210,8 @@ impl GpuiCompanion {
             &anthropic_url_input,
             &gemini_key_input,
             &gemini_url_input,
+            &ollama_url_input,
+            &llamacpp_url_input,
         ] {
             cx.subscribe_in(input, w, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
@@ -334,6 +348,8 @@ impl GpuiCompanion {
             anthropic_url_input,
             gemini_key_input,
             gemini_url_input,
+            ollama_url_input,
+            llamacpp_url_input,
             account_name_input,
             timeline_scroll: ScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
@@ -494,6 +510,8 @@ impl GpuiCompanion {
         let an_u = self.anthropic_url_input.read(cx).value().trim().to_string();
         let ge_k = self.gemini_key_input.read(cx).value().trim().to_string();
         let ge_u = self.gemini_url_input.read(cx).value().trim().to_string();
+        let ol_u = self.ollama_url_input.read(cx).value().trim().to_string();
+        let lc_u = self.llamacpp_url_input.read(cx).value().trim().to_string();
         {
             let api = self
                 .cfg_snapshot
@@ -507,6 +525,8 @@ impl GpuiCompanion {
             api.anthropic_base_url = an_u;
             api.gemini_api_key = ge_k;
             api.gemini_base_url = ge_u;
+            api.ollama_base_url = ol_u;
+            api.llamacpp_base_url = lc_u;
         }
         {
             let account = self.cfg_snapshot.account_id(&self.cfg_snapshot.provider);
@@ -581,6 +601,10 @@ impl GpuiCompanion {
             .update(cx, |i, cx| i.set_value(api.gemini_api_key.clone(), w, cx));
         self.gemini_url_input
             .update(cx, |i, cx| i.set_value(api.gemini_base_url.clone(), w, cx));
+        self.ollama_url_input
+            .update(cx, |i, cx| i.set_value(api.ollama_base_url.clone(), w, cx));
+        self.llamacpp_url_input
+            .update(cx, |i, cx| i.set_value(api.llamacpp_base_url.clone(), w, cx));
         self.signout_confirm = None;
         self.remove_confirm = false;
         self.connection_note = None;

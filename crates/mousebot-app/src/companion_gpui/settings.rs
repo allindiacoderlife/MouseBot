@@ -318,40 +318,57 @@ fn render_byok_section(
     p: Palette,
     cx: &mut Context<GpuiCompanion>,
 ) -> impl IntoElement {
+    let is_local = s.cfg_snapshot.provider.is_local();
     let (key_label, key_input, url_input, is_openai) = match s.cfg_snapshot.provider {
-        ProviderKind::OpenAiByok => ("OpenAI API Key", &s.openai_key_input, &s.openai_url_input, true),
+        ProviderKind::OpenAiByok => ("OpenAI API Key", Some(&s.openai_key_input), &s.openai_url_input, true),
         ProviderKind::AnthropicByok => (
             "Anthropic API Key",
-            &s.anthropic_key_input,
+            Some(&s.anthropic_key_input),
             &s.anthropic_url_input,
             false,
         ),
-        _ => ("Gemini API Key", &s.gemini_key_input, &s.gemini_url_input, false),
+        ProviderKind::Ollama => ("", None, &s.ollama_url_input, false),
+        ProviderKind::LlamaCpp => ("", None, &s.llamacpp_url_input, false),
+        _ => ("Gemini API Key", Some(&s.gemini_key_input), &s.gemini_url_input, false),
     };
 
     let mut presets = row().w_full().flex_wrap().gap(px(6.)).items_center();
-    if is_openai {
+    if is_openai || is_local {
         presets = presets.child(text("Presets:", 11.5, p.muted));
-        for (lbl, url) in [
-            ("OpenAI", ""),
-            ("OpenRouter", "https://openrouter.ai/api/v1"),
-            ("Ollama (Local)", "http://127.0.0.1:11434/v1"),
-            ("LM Studio (Local)", "http://127.0.0.1:1234/v1"),
-        ] {
-            let active = s
-                .openai_url_input
+        let preset_list: &[(&str, &str)] = if is_local {
+            &[
+                ("Ollama (11434)", "http://127.0.0.1:11434/v1"),
+                ("llama-server (8080)", "http://127.0.0.1:8080/v1"),
+                ("LM Studio (1234)", "http://127.0.0.1:1234/v1"),
+            ]
+        } else {
+            &[
+                ("OpenAI", ""),
+                ("OpenRouter", "https://openrouter.ai/api/v1"),
+                ("Ollama (Local)", "http://127.0.0.1:11434/v1"),
+                ("LM Studio (Local)", "http://127.0.0.1:1234/v1"),
+            ]
+        };
+        let prov = s.cfg_snapshot.provider.clone();
+        for (lbl, url) in preset_list {
+            let active = url_input
                 .read(cx)
                 .value()
                 .trim()
                 .eq_ignore_ascii_case(url);
-            let target = url.to_string();
+            let target = (*url).to_string();
+            let prov2 = prov.clone();
             presets = presets.child(
                 ActionButton::new(
                     SharedString::from(format!("byok-{lbl}")),
-                    lbl,
+                    *lbl,
                     cx.listener(move |this, _, w, cx| {
-                        this.openai_url_input
-                            .update(cx, |i, cx| i.set_value(target.clone(), w, cx));
+                        let entity = match prov2 {
+                            ProviderKind::Ollama => &this.ollama_url_input,
+                            ProviderKind::LlamaCpp => &this.llamacpp_url_input,
+                            _ => &this.openai_url_input,
+                        };
+                        entity.update(cx, |i, cx| i.set_value(target.clone(), w, cx));
                         this.commit_config(true, cx);
                     }),
                 )
@@ -364,34 +381,42 @@ fn render_byok_section(
         }
     }
 
+    let mut fields = row().w_full().gap(px(12.));
+    if let Some(ki) = key_input {
+        fields = fields.child(
+            col()
+                .flex_1()
+                .min_w(px(0.))
+                .gap(px(4.))
+                .child(text(key_label, 11.5, p.muted))
+                .child(Input::new(ki)),
+        );
+    }
+    fields = fields.child(
+        col()
+            .flex_1()
+            .min_w(px(0.))
+            .gap(px(4.))
+            .child(text(
+                if is_local {
+                    "Local Server Base URL"
+                } else {
+                    "Base URL Override (Optional)"
+                },
+                11.5,
+                p.muted,
+            ))
+            .child(Input::new(url_input)),
+    );
+
     col()
         .w_full()
         .p(px(12.))
         .gap(px(10.))
         .rounded(px(10.))
         .bg(rgba(0x00000055))
-        .child(
-            row()
-                .w_full()
-                .gap(px(12.))
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .gap(px(4.))
-                        .child(text(key_label, 11.5, p.muted))
-                        .child(Input::new(key_input)),
-                )
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .gap(px(4.))
-                        .child(text("Base URL Override (Optional)", 11.5, p.muted))
-                        .child(Input::new(url_input)),
-                ),
-        )
-        .when(is_openai, |d| d.child(presets))
+        .child(fields)
+        .when(is_openai || is_local, |d| d.child(presets))
         .child(
             row()
                 .w_full()
@@ -400,7 +425,13 @@ fn render_byok_section(
                 .child(
                     ActionButton::new(
                         "byok-test",
-                        if s.byok_testing { "Testing…" } else { "Test API" },
+                        if s.byok_testing {
+                            "Testing…"
+                        } else if is_local {
+                            "Test Server"
+                        } else {
+                            "Test API"
+                        },
                         cx.listener(|this, _, _, cx| this.test_current_byok(cx)),
                     )
                     .disabled(s.byok_testing)
@@ -408,6 +439,12 @@ fn render_byok_section(
                 )
                 .child(if let Some((ok, ref msg)) = s.byok_test_status {
                     text(msg.clone(), 11.5, if ok { 0x4ADE80 } else { 0xF87171 })
+                } else if is_local {
+                    text(
+                        "Run `ollama serve` or `llama-server` locally, then click Refresh models.",
+                        11.5,
+                        p.muted,
+                    )
                 } else {
                     text("Keys and URL overrides save automatically on blur or Save.", 11.5, p.muted)
                 }),

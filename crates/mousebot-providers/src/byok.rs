@@ -79,7 +79,9 @@ impl WarmByokClient {
         };
         let empty: Vec<(String, String)> = Vec::new();
         let (raw_text, _) = match kind {
-            ProviderKind::OpenAiByok => self.send_openai(byok, &req, &empty, None).await?,
+            ProviderKind::OpenAiByok | ProviderKind::Ollama | ProviderKind::LlamaCpp => {
+                self.send_openai_compat(kind, byok, &req, &empty, None).await?
+            }
             ProviderKind::AnthropicByok => self.send_anthropic(byok, &req, &empty, None).await?,
             ProviderKind::GeminiByok => self.send_gemini(byok, &req, &empty, None).await?,
             _ => return Err(anyhow!("not a BYOK provider")),
@@ -111,8 +113,8 @@ impl WarmByokClient {
 
         let fut = async {
             match kind {
-                ProviderKind::OpenAiByok => {
-                    self.send_openai(byok, req, &history, delta_tx.as_ref()).await
+                ProviderKind::OpenAiByok | ProviderKind::Ollama | ProviderKind::LlamaCpp => {
+                    self.send_openai_compat(kind, byok, req, &history, delta_tx.as_ref()).await
                 }
                 ProviderKind::AnthropicByok => {
                     self.send_anthropic(byok, req, &history, delta_tx.as_ref()).await
@@ -154,21 +156,43 @@ impl WarmByokClient {
         })
     }
 
-    async fn send_openai(
+    async fn send_openai_compat(
         &self,
+        kind: &ProviderKind,
         byok: &ByokConfig,
         req: &TurnRequest,
         history: &[(String, String)],
         delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
     ) -> Result<(String, String)> {
-        let key = byok.openai_api_key.trim();
-        if key.is_empty() {
-            return Err(anyhow!("OpenAI API key is empty — set it in Settings"));
-        }
-        let base = if byok.openai_base_url.trim().is_empty() {
-            "https://api.openai.com/v1"
-        } else {
-            byok.openai_base_url.trim_end_matches('/')
+        let (key, base) = match kind {
+            ProviderKind::Ollama => {
+                let base = if byok.ollama_base_url.trim().is_empty() {
+                    "http://127.0.0.1:11434/v1"
+                } else {
+                    byok.ollama_base_url.trim_end_matches('/')
+                };
+                ("", base)
+            }
+            ProviderKind::LlamaCpp => {
+                let base = if byok.llamacpp_base_url.trim().is_empty() {
+                    "http://127.0.0.1:8080/v1"
+                } else {
+                    byok.llamacpp_base_url.trim_end_matches('/')
+                };
+                ("", base)
+            }
+            _ => {
+                let key = byok.openai_api_key.trim();
+                if key.is_empty() {
+                    return Err(anyhow!("OpenAI API key is empty — set it in Settings"));
+                }
+                let base = if byok.openai_base_url.trim().is_empty() {
+                    "https://api.openai.com/v1"
+                } else {
+                    byok.openai_base_url.trim_end_matches('/')
+                };
+                (key, base)
+            }
         };
 
         let mut messages: Vec<Value> = Vec::with_capacity(history.len() * 2 + 2);
@@ -207,13 +231,11 @@ impl WarmByokClient {
             body["temperature"] = json!(0.1);
         }
 
-        let resp = self
-            .http
-            .post(format!("{}/chat/completions", base))
-            .bearer_auth(key)
-            .json(&body)
-            .send()
-            .await?;
+        let mut builder = self.http.post(format!("{}/chat/completions", base)).json(&body);
+        if !key.is_empty() {
+            builder = builder.bearer_auth(key);
+        }
+        let resp = builder.send().await?;
         let resp = ensure_success(resp, key).await?;
 
         read_sse_or_json(resp, SseVendor::OpenAi, delta_tx).await
@@ -950,6 +972,7 @@ mod tests {
                     anthropic_base_url: base.clone(),
                     gemini_api_key: "test".into(),
                     gemini_base_url: base,
+                    ..ByokConfig::default()
                 };
                 let request = TurnRequest {
                     system_prompt: String::new(),
@@ -1035,6 +1058,7 @@ mod tests {
                 anthropic_base_url: base.clone(),
                 gemini_api_key: secret.into(),
                 gemini_base_url: base,
+                ..ByokConfig::default()
             };
             let request = TurnRequest {
                 system_prompt: String::new(),

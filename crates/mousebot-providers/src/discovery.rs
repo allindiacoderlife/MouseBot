@@ -75,6 +75,8 @@ pub fn command_for_provider(kind: &ProviderKind) -> &'static str {
         ProviderKind::OpenAiByok => "http",
         ProviderKind::AnthropicByok => "http",
         ProviderKind::GeminiByok => "http",
+        ProviderKind::Ollama => "ollama",
+        ProviderKind::LlamaCpp => "llama-server",
     }
 }
 
@@ -91,6 +93,8 @@ pub fn login_command_for_provider(kind: &ProviderKind) -> &'static str {
         ProviderKind::OpenAiByok => "Set OpenAI API key in Settings",
         ProviderKind::AnthropicByok => "Set Anthropic API key in Settings",
         ProviderKind::GeminiByok => "Set Gemini API key in Settings",
+        ProviderKind::Ollama => "Run `ollama serve` locally",
+        ProviderKind::LlamaCpp => "Run `llama-server` locally",
     }
 }
 
@@ -107,6 +111,7 @@ pub fn protocol_for_provider(kind: &ProviderKind) -> &'static str {
         ProviderKind::OpenAiByok | ProviderKind::AnthropicByok | ProviderKind::GeminiByok => {
             "byok-http-sse"
         }
+        ProviderKind::Ollama | ProviderKind::LlamaCpp => "local-http-sse",
     }
 }
 
@@ -211,6 +216,19 @@ pub fn fallback_models(kind: &ProviderKind) -> Vec<ModelInfo> {
         ProviderKind::GeminiByok => vec![
             ModelInfo { id: "gemini-2.5-flash".into(), name: "Gemini 2.5 Flash".into(), description: "".into(), supported_efforts: effort_none() },
             ModelInfo { id: "gemini-2.5-pro".into(), name: "Gemini 2.5 Pro".into(), description: "".into(), supported_efforts: effort_none() },
+        ],
+        ProviderKind::Ollama => vec![
+            ModelInfo { id: "qwen3-vl:8b".into(), name: "Qwen3-VL 8B".into(), description: "Local vision model".into(), supported_efforts: effort_none() },
+            ModelInfo { id: "qwen2.5-vl:7b".into(), name: "Qwen2.5-VL 7B".into(), description: "Local vision model".into(), supported_efforts: effort_none() },
+            ModelInfo { id: "llama3.2-vision:11b".into(), name: "Llama 3.2 Vision 11B".into(), description: "Local vision model".into(), supported_efforts: effort_none() },
+            ModelInfo { id: "llama3.2:latest".into(), name: "Llama 3.2".into(), description: "Fast local text".into(), supported_efforts: effort_none() },
+            ModelInfo { id: "qwen2.5:7b".into(), name: "Qwen 2.5 7B".into(), description: "Local text".into(), supported_efforts: effort_none() },
+        ],
+        ProviderKind::LlamaCpp => vec![
+            ModelInfo { id: "qwen3-vl-8b".into(), name: "Qwen3-VL 8B (GGUF)".into(), description: "llama-server vision".into(), supported_efforts: effort_none() },
+            ModelInfo { id: "qwen2.5-vl-7b".into(), name: "Qwen2.5-VL 7B (GGUF)".into(), description: "llama-server vision".into(), supported_efforts: effort_none() },
+            ModelInfo { id: "llama-3.2-vision".into(), name: "Llama 3.2 Vision (GGUF)".into(), description: "llama-server vision".into(), supported_efforts: effort_none() },
+            ModelInfo { id: "local-model".into(), name: "Active llama-server model".into(), description: "Default loaded GGUF".into(), supported_efforts: effort_none() },
         ],
     }
 }
@@ -410,7 +428,32 @@ async fn discover_account(kind: ProviderKind, live_discover: bool, id: Option<uu
     let mut models = fallback_models(&kind);
     let mut source = "presets".to_string();
 
-    if live_discover && !kind.is_byok() && signed_in != Some(false) {
+    if live_discover && kind.is_local() {
+        let cfg = mousebot_core::AppConfig::load();
+        let api = cfg.api();
+        let base = match kind {
+            ProviderKind::Ollama => {
+                if api.ollama_base_url.trim().is_empty() {
+                    "http://127.0.0.1:11434/v1"
+                } else {
+                    api.ollama_base_url.trim_end_matches('/')
+                }
+            }
+            _ => {
+                if api.llamacpp_base_url.trim().is_empty() {
+                    "http://127.0.0.1:8080/v1"
+                } else {
+                    api.llamacpp_base_url.trim_end_matches('/')
+                }
+            }
+        };
+        if let Ok(live) = probe_local_openai_models(base).await {
+            if !live.is_empty() {
+                models = live;
+                source = "local HTTP".to_string();
+            }
+        }
+    } else if live_discover && !kind.is_byok() && signed_in != Some(false) {
         if let Some(ref exe_path) = exe {
             if let Ok(Some(live)) = probe_live_models(&kind, exe_path, id).await {
                 if !live.is_empty() {
@@ -838,6 +881,34 @@ async fn read_rpc_response(
         }
     }
     Err(anyhow::anyhow!("RPC stream closed before response {}", expected_id))
+}
+
+async fn probe_local_openai_models(base: &str) -> anyhow::Result<Vec<ModelInfo>> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(1200))
+        .build()?;
+    let resp = client.get(format!("{}/models", base)).send().await?;
+    if !resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+    let val: serde_json::Value = resp.json().await?;
+    let mut out = Vec::new();
+    if let Some(arr) = val.get("data").and_then(|d| d.as_array()) {
+        for item in arr {
+            if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+                let id = id.trim();
+                if !id.is_empty() {
+                    out.push(ModelInfo {
+                        id: id.to_string(),
+                        name: id.to_string(),
+                        description: "Local model".into(),
+                        supported_efforts: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
