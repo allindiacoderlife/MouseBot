@@ -160,15 +160,72 @@ pub(super) fn render_sidebar(
         }
     }
 
-    let hotkey_text = if s.recording_hotkey {
+    let rec_mic = s.recording_hotkey == Some(super::HotkeyTarget::Mic);
+    let rec_prompt = s.recording_hotkey == Some(super::HotkeyTarget::Prompt);
+
+    let prompt_shortcut_pill = div()
+        .id("footer-prompt-hotkey-recorder")
+        .w_full()
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(12.))
+        .bg(if rec_prompt {
+            rgba(0x2B4463AA)
+        } else {
+            rgba(0xFFFFFF0F)
+        })
+        .hover(|d| d.bg(rgba(0xFFFFFF18)))
+        .cursor_pointer()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.start_recording_hotkey(super::HotkeyTarget::Prompt, cx)
+        }))
+        .child(
+            row()
+                .gap(px(8.))
+                .items_center()
+                .child(icon(
+                    Icon::ChevronRight,
+                    14.,
+                    if rec_prompt { p.blue } else { p.muted },
+                ))
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .gap(px(1.))
+                        .child(
+                            bold(
+                                if rec_prompt {
+                                    "Press keys…".to_string()
+                                } else {
+                                    s.cfg_snapshot.hotkeys.quick_prompt.clone()
+                                },
+                                11.5,
+                                if rec_prompt { p.blue } else { p.ink },
+                            )
+                            .truncate(),
+                        )
+                        .child(text(
+                            if rec_prompt {
+                                "Esc to cancel"
+                            } else {
+                                "Click to change prompt shortcut"
+                            },
+                            9.5,
+                            p.faint,
+                        )),
+                ),
+        );
+
+    let hotkey_text = if rec_mic {
         "Press keys…".to_string()
     } else {
         s.cfg_snapshot.hotkeys.toggle_notch.clone()
     };
-    let hotkey_sub = if s.recording_hotkey {
+    let hotkey_sub = if rec_mic {
         "Esc to cancel"
     } else {
-        "Click to change shortcut"
+        "Click to change mic shortcut"
     };
 
     let shortcut_pill = div()
@@ -177,14 +234,16 @@ pub(super) fn render_sidebar(
         .px(px(10.))
         .py(px(8.))
         .rounded(px(12.))
-        .bg(if s.recording_hotkey {
+        .bg(if rec_mic {
             rgba(0x2B4463AA)
         } else {
             rgba(0xFFFFFF0F)
         })
         .hover(|d| d.bg(rgba(0xFFFFFF18)))
         .cursor_pointer()
-        .on_click(cx.listener(|this, _, _, cx| this.start_recording_hotkey(cx)))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.start_recording_hotkey(super::HotkeyTarget::Mic, cx)
+        }))
         .child(
             row()
                 .gap(px(8.))
@@ -192,7 +251,7 @@ pub(super) fn render_sidebar(
                 .child(icon(
                     Icon::Mic,
                     14.,
-                    if s.recording_hotkey { p.blue } else { p.muted },
+                    if rec_mic { p.blue } else { p.muted },
                 ))
                 .child(
                     col()
@@ -203,7 +262,7 @@ pub(super) fn render_sidebar(
                             bold(
                                 hotkey_text,
                                 11.5,
-                                if s.recording_hotkey { p.blue } else { p.ink },
+                                if rec_mic { p.blue } else { p.ink },
                             )
                             .truncate(),
                         )
@@ -239,5 +298,6 @@ pub(super) fn render_sidebar(
                 .style(ButtonStyle::Filled),
             )
         })
+        .child(prompt_shortcut_pill)
         .child(shortcut_pill)
 }

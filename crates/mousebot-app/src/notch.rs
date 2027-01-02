@@ -23,7 +23,9 @@ mod platform;
 
 #[cfg(target_os = "macos")]
 pub use platform::attach;
-pub use platform::{rebind, registered, release_shortcut, wake};
+pub use platform::{
+    open_quick_prompt_window, rebind, rebind_quick_prompt, registered, release_shortcut, wake,
+};
 use platform::{ensure_timer, escape_down, hide, present, run_notch_window, Window};
 
 /// Sleek, compact MacBook-Pro–style Dynamic Notch dimensions (logical px, DPI-scaled cleanly).
@@ -118,7 +120,32 @@ enum NotchHit {
     None,
     Stop,
     HideOutput,
+    CopyOutput,
+    QuickPrompt,
     ToggleMode,
+}
+
+#[derive(Clone, Copy)]
+struct NotchUiFlags {
+    hovered_copy: bool,
+    hovered_prompt: bool,
+    hovered_mode: bool,
+    copied: bool,
+    highlights: f32,
+    solid_black: bool,
+}
+
+impl Default for NotchUiFlags {
+    fn default() -> Self {
+        Self {
+            hovered_copy: false,
+            hovered_prompt: false,
+            hovered_mode: false,
+            copied: false,
+            highlights: 1.0,
+            solid_black: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -140,6 +167,10 @@ struct NotchWindowState {
     hovered_row: Option<usize>,
     hovered_stop: bool,
     hovered_hide: bool,
+    hovered_copy: bool,
+    hovered_prompt: bool,
+    hovered_mode: bool,
+    copied_until: Option<Instant>,
     tracking_mouse: bool,
     dismissed_output_at: Option<Instant>,
     animation_origin: Instant,
@@ -193,6 +224,10 @@ pub fn spawn_dynamic_notch(shared: Arc<NotchShared>) -> Result<()> {
         hovered_row: None,
         hovered_stop: false,
         hovered_hide: false,
+        hovered_copy: false,
+        hovered_prompt: false,
+        hovered_mode: false,
+        copied_until: None,
         tracking_mouse: false,
         dismissed_output_at: None,
         animation_origin: Instant::now(),
@@ -330,6 +365,36 @@ fn compact_hide_button_bounds(lw: f32) -> (f32, f32, f32, f32) {
     (x0, y0, x1, y1)
 }
 
+fn compact_copy_button_bounds(lw: f32) -> (f32, f32, f32, f32) {
+    let (hx0, hy0, _, hy1) = compact_hide_button_bounds(lw);
+    let x1 = hx0 - 6.0;
+    let x0 = x1 - 46.0;
+    (x0, hy0, x1, hy1)
+}
+
+fn mode_toggle_bounds(lw: f32, compact: bool, stop_active: bool) -> (f32, f32, f32, f32) {
+    let cy = if compact {
+        COMPACT_H as f32 * 0.5
+    } else {
+        ROW1_Y0 + ROW1_H * 0.5
+    };
+    let cx = if compact {
+        if stop_active { lw - 68.0 } else { lw - 44.0 }
+    } else if stop_active {
+        lw - 48.0
+    } else {
+        lw - 22.0
+    };
+    (cx - 10.0, cy - 10.0, cx + 10.0, cy + 10.0)
+}
+
+fn quick_prompt_bounds(lw: f32, compact: bool, stop_active: bool) -> (f32, f32, f32, f32) {
+    let (mx0, my0, _, my1) = mode_toggle_bounds(lw, compact, stop_active);
+    let x1 = mx0 - 4.0;
+    let x0 = x1 - 20.0;
+    (x0, my0, x1, my1)
+}
+
 fn stop_icon_bounds(anim_progress: f32, compact: bool) -> (f32, f32, f32, f32) {
     if compact {
         let w = IDLE_W as f32 + (COMPACT_W - IDLE_W) as f32 * anim_progress;
@@ -391,32 +456,42 @@ fn hit_test_expanded(st: &NotchWindowState, client_x: i32, client_y: i32) -> Not
         compact_out || detailed_out,
         cli_booting,
     );
-    let lx = client_x as f32 / st.scale.max(0.5);
-    let ly = client_y as f32 / st.scale.max(0.5);
+    let eff_scale = effective_notch_scale(st);
+    let lx = client_x as f32 / eff_scale.max(0.5);
+    let ly = client_y as f32 / eff_scale.max(0.5);
+    let stop_active = live.running || listening;
     // Always show / hit-test the Stop kill-switch button whenever a task is running OR mic is listening!
-    if live.running || listening {
+    if stop_active {
         let (sx0, sy0, sx1, sy1) = stop_icon_bounds(st.anim_progress, compact);
         if lx >= sx0 && lx <= sx1 && ly >= sy0 && ly <= sy1 {
             return NotchHit::Stop;
         }
     }
+    let lw = if compact {
+        IDLE_W as f32 + (COMPACT_W - IDLE_W) as f32 * st.anim_progress
+    } else {
+        IDLE_W as f32 + (EXP_W - IDLE_W) as f32 * st.anim_progress
+    };
+    let (mx0, my0, mx1, my1) = mode_toggle_bounds(lw, compact, stop_active);
+    if lx >= mx0 - 2.0 && lx <= mx1 + 2.0 && ly >= my0 - 2.0 && ly <= my1 + 2.0 {
+        return NotchHit::ToggleMode;
+    }
+    let (px0, py0, px1, py1) = quick_prompt_bounds(lw, compact, stop_active);
+    if lx >= px0 - 2.0 && lx <= px1 + 2.0 && ly >= py0 - 2.0 && ly <= py1 + 2.0 {
+        return NotchHit::QuickPrompt;
+    }
     if compact {
-        let lw = IDLE_W as f32 + (COMPACT_W - IDLE_W) as f32 * st.anim_progress;
-        let total_h = COMPACT_H as f32 + st.extra_h;
         if compact_out && st.extra_h > 12.0 {
+            let (cx0, cy0, cx1, cy1) = compact_copy_button_bounds(lw);
+            if lx >= cx0 - 3.0 && lx <= cx1 + 3.0 && ly >= cy0 - 3.0 && ly <= cy1 + 4.0 {
+                return NotchHit::CopyOutput;
+            }
             let (hx0, hy0, hx1, hy1) = compact_hide_button_bounds(lw);
             if lx >= hx0 - 4.0 && lx <= hx1 + 4.0 && ly >= hy0 - 3.0 && ly <= hy1 + 4.0 {
                 return NotchHit::HideOutput;
             }
         }
-        if lx >= 0.0 && lx <= lw && ly >= 0.0 && ly <= total_h {
-            return NotchHit::ToggleMode;
-        }
         return NotchHit::None;
-    }
-    let g = compute_row_geometry(st.expanded_row, st.extra_h);
-    if lx >= 0.0 && lx <= EXP_W as f32 && ly >= 0.0 && ly <= g.total_h {
-        return NotchHit::ToggleMode;
     }
     NotchHit::None
 }
@@ -426,11 +501,17 @@ fn update_hover(st: &mut NotchWindowState, client_x: i32, client_y: i32) {
         st.hovered_row = None;
         st.hovered_stop = false;
         st.hovered_hide = false;
+        st.hovered_copy = false;
+        st.hovered_prompt = false;
+        st.hovered_mode = false;
         return;
     }
     let hit = hit_test_expanded(st, client_x, client_y);
     st.hovered_stop = hit == NotchHit::Stop;
     st.hovered_hide = hit == NotchHit::HideOutput;
+    st.hovered_copy = hit == NotchHit::CopyOutput;
+    st.hovered_prompt = hit == NotchHit::QuickPrompt;
+    st.hovered_mode = hit == NotchHit::ToggleMode;
     st.hovered_row = (hit == NotchHit::ToggleMode).then_some(0);
 }
 
@@ -465,6 +546,25 @@ fn handle_notch_click(hwnd: Window, x: i32, y: i32) {
                 ensure_timer(hwnd, st, true);
                 drop(guard);
                 render_and_present(hwnd);
+            }
+            NotchHit::CopyOutput => {
+                let text = st.shared.harness.status().output_text;
+                if !text.trim().is_empty() {
+                    if let Ok(mut cb) = arboard::Clipboard::new() {
+                        let _ = cb.set_text(text);
+                    }
+                    st.copied_until = Some(Instant::now() + Duration::from_millis(1500));
+                }
+                st.hovered_copy = false;
+                st.last_tick = Instant::now();
+                ensure_timer(hwnd, st, true);
+                drop(guard);
+                render_and_present(hwnd);
+            }
+            NotchHit::QuickPrompt => {
+                st.hovered_prompt = false;
+                drop(guard);
+                platform::open_quick_prompt(hwnd);
             }
             NotchHit::ToggleMode => {
                 let live = st.shared.harness.status();
@@ -691,6 +791,16 @@ fn flash_strength(since_start: f32, since_last: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+fn effective_notch_scale(st: &NotchWindowState) -> f32 {
+    let user_scale = st.shared.config.read().notch_scale;
+    let user_scale = if user_scale.is_finite() {
+        user_scale.clamp(0.75, 1.50)
+    } else {
+        1.0
+    };
+    (st.scale * user_scale).max(0.5)
+}
+
 fn render_and_present(hwnd: Window) {
     let mut guard = state_slot().lock();
     let Some(st) = guard.as_mut() else { return };
@@ -763,10 +873,23 @@ fn render_and_present(hwnd: Window) {
         listening,
     };
     let flashing = st.stop_flash_until.is_some_and(|until| Instant::now() < until);
+    let (glass, solid_black) = {
+        let cfg = st.shared.config.read();
+        (cfg.notch_glass, cfg.notch_black)
+    };
+    let ui = NotchUiFlags {
+        hovered_copy: st.hovered_copy,
+        hovered_prompt: st.hovered_prompt,
+        hovered_mode: st.hovered_mode,
+        copied: st.copied_until.is_some_and(|until| Instant::now() < until),
+        highlights: glass.highlights,
+        solid_black,
+    };
+    let eff_scale = effective_notch_scale(st);
     if let Some(frame) = paint_notch(
         st.anim_progress,
         st.extra_h,
-        st.scale,
+        eff_scale,
         &st.wave,
         &rows,
         st.expanded_row,
@@ -774,10 +897,12 @@ fn render_and_present(hwnd: Window) {
         st.hovered_stop,
         st.hovered_hide,
         flashing,
+        ui,
         st.font_reg,
         st.font_bold,
     ) {
-        present(hwnd, &frame, st.scale);
+        drop(guard);
+        present(hwnd, &frame, eff_scale, glass, solid_black);
     }
 }
 
@@ -909,6 +1034,79 @@ fn draw_mic(frame: &mut Pixmap, x: f32, y: f32, scale: f32, alpha: u8, on: bool)
 }
 
 #[allow(clippy::too_many_arguments)]
+fn draw_notch_header_buttons(
+    frame: &mut Pixmap,
+    lw: f32,
+    compact: bool,
+    stop_active: bool,
+    scale: f32,
+    alpha: u8,
+    hovered_prompt: bool,
+    hovered_mode: bool,
+) {
+    let mut paint = Paint::default();
+    let tr = Transform::from_scale(scale, scale);
+    let round_stroke = Stroke {
+        width: 1.35,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Stroke::default()
+    };
+
+    // Quick prompt (`>_`) icon button
+    let (px0, py0, px1, py1) = quick_prompt_bounds(lw, compact, stop_active);
+    let pcx = (px0 + px1) * 0.5;
+    let pcy = (py0 + py1) * 0.5;
+    if hovered_prompt {
+        paint.set_color(Color::from_rgba8(255, 255, 255, (alpha as u16 * 36 / 255) as u8));
+        if let Some(bg) = rounded_rect(px0, py0, px1 - px0, py1 - py0, 6.0) {
+            frame.fill_path(&bg, &paint, FillRule::Winding, tr, None);
+        }
+    }
+    let p_shade = if hovered_prompt { 248 } else { 165 };
+    paint.set_color(Color::from_rgba8(p_shade, p_shade, p_shade, alpha));
+    let mut pb = PathBuilder::new();
+    pb.move_to(pcx - 4.0, pcy - 2.8);
+    pb.line_to(pcx - 0.8, pcy);
+    pb.line_to(pcx - 4.0, pcy + 2.8);
+    pb.move_to(pcx + 0.8, pcy + 2.8);
+    pb.line_to(pcx + 4.4, pcy + 2.8);
+    if let Some(p) = pb.finish() {
+        frame.stroke_path(&p, &paint, &round_stroke, tr, None);
+    }
+
+    // Mode toggle (Compact <-> Detailed) icon button
+    let (mx0, my0, mx1, my1) = mode_toggle_bounds(lw, compact, stop_active);
+    let mcx = (mx0 + mx1) * 0.5;
+    let mcy = (my0 + my1) * 0.5;
+    if hovered_mode {
+        paint.set_color(Color::from_rgba8(255, 255, 255, (alpha as u16 * 36 / 255) as u8));
+        if let Some(bg) = rounded_rect(mx0, my0, mx1 - mx0, my1 - my0, 6.0) {
+            frame.fill_path(&bg, &paint, FillRule::Winding, tr, None);
+        }
+    }
+    let m_shade = if hovered_mode { 248 } else { 165 };
+    paint.set_color(Color::from_rgba8(m_shade, m_shade, m_shade, alpha));
+    let mut mb = PathBuilder::new();
+    if compact {
+        // Expand-to-detailed 3-line stack icon
+        mb.move_to(mcx - 4.2, mcy - 3.0);
+        mb.line_to(mcx + 4.2, mcy - 3.0);
+        mb.move_to(mcx - 4.2, mcy);
+        mb.line_to(mcx + 4.2, mcy);
+        mb.move_to(mcx - 4.2, mcy + 3.0);
+        mb.line_to(mcx + 2.0, mcy + 3.0);
+    } else {
+        // Collapse-to-compact single pill bar icon
+        mb.move_to(mcx - 4.4, mcy);
+        mb.line_to(mcx + 4.4, mcy);
+    }
+    if let Some(p) = mb.finish() {
+        frame.stroke_path(&p, &paint, &round_stroke, tr, None);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn paint_compact_notch(
     t: f32,
     extra_h: f32,
@@ -918,6 +1116,7 @@ fn paint_compact_notch(
     hovered_stop: bool,
     hovered_hide: bool,
     stop_flashing: bool,
+    ui: NotchUiFlags,
     regular: Option<&Font>,
     bold: Option<&Font>,
 ) -> Option<Pixmap> {
@@ -928,22 +1127,50 @@ fn paint_compact_notch(
     let h = (lh * scale).round().max(1.0);
     let mut frame = Pixmap::new(w as u32, h as u32)?;
 
-    // Pure borderless obsidian notch — zero glow underneath, zero outline!
+    // Clean obsidian Liquid Glass pill: crisp specular highlight + subtle dispersion rim
     let bottom_r = (13.0 + t * 5.0 + (extra_h / 40.0).min(1.0) * 3.0) * scale;
     let body = notch_path(w, h, bottom_r)?;
     let mut paint = Paint::default();
-    paint.set_color(Color::BLACK);
-    paint.anti_alias = true;
-    frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+    if ui.solid_black {
+        paint.set_color(Color::BLACK);
+        paint.anti_alias = true;
+        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+    } else {
+        paint.set_color(Color::from_rgba8(24, 24, 26, 36));
+        paint.anti_alias = true;
+        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+        let rim_a = (58.0 * ui.highlights.clamp(0.0, 2.0)).clamp(0.0, 220.0).round() as u8;
+        paint.set_color(Color::from_rgba8(255, 255, 255, rim_a));
+        frame.stroke_path(
+            &body,
+            &paint,
+            &Stroke {
+                width: 1.1 * scale,
+                ..Stroke::default()
+            },
+            Transform::identity(),
+            None,
+        );
+    }
 
     let transform = Transform::from_scale(scale, scale);
     let cy = base_h * 0.5;
     let (phase, primary_label, sub_label) = resolve_compact_phase(rows);
     let sec = rows.seconds;
 
-    // Crisp BUA logo on left — zero glow or ring behind logo!
+    // Subtle audio-reactive glow behind MouseBot logo while listening
     let logo_size = (15.0 + t * 3.0) * scale;
     let logo_cx = 20.0 + t * 2.0;
+    if rows.listening {
+        let avg_wave = wave.iter().sum::<f32>() / wave.len() as f32;
+        if avg_wave > 0.02 {
+            let glow_a = (avg_wave.clamp(0.0, 1.0) * 140.0).round() as u8;
+            paint.set_color(Color::from_rgba8(96, 165, 250, glow_a));
+            if let Some(ring) = PathBuilder::from_circle(logo_cx, cy, 10.5 + avg_wave * 2.5) {
+                frame.fill_path(&ring, &paint, FillRule::Winding, transform, None);
+            }
+        }
+    }
     let logo_scale = logo_size / 256.0;
     frame.draw_pixmap(
         0,
@@ -1167,9 +1394,20 @@ fn paint_compact_notch(
         lw - 14.0
     };
 
-    // Primary bold monochrome label + subtle inline context (suppressed for Done when output drawer is open)
+    // Primary bold monochrome label + subtle inline context + QuickPrompt + ModeToggle + Mic
     draw_mic(&mut frame, text_right - 8., cy, scale, alpha, rows.listening);
-    let text_right = text_right - 22.;
+    draw_notch_header_buttons(
+        &mut frame,
+        lw,
+        true,
+        stop_active,
+        scale,
+        alpha,
+        ui.hovered_prompt,
+        ui.hovered_mode,
+    );
+    let (px0, _, _, _) = quick_prompt_bounds(lw, true, stop_active);
+    let text_right = px0 - 6.0;
     let text_x = 74.0;
     let max_text_w = (text_right - text_x).max(40.0) * scale;
     let face_bold = bold.or(regular);
@@ -1193,10 +1431,14 @@ fn paint_compact_notch(
         let primary_w = mousebot_cursor::typography::measure_text(&shown_primary, primary_px, Some(fb));
         let rem_w = max_text_w - primary_w - 8.0 * scale;
         let transcribing = rows.listening && !rows.partial.is_empty();
+        let step_owned: String;
         let inline_sub = if transcribing {
             rows.partial
         } else if phase == CompactPhase::Done && rows.show_compact_output {
             rows.clock
+        } else if !rows.tool_history.is_empty() && rows.running {
+            step_owned = format!("Step {} · {}", rows.tool_history.len(), sub_label.trim());
+            step_owned.as_str()
         } else {
             sub_label.trim()
         };
@@ -1236,7 +1478,33 @@ fn paint_compact_notch(
             frame.fill_path(&sep, &paint, FillRule::Winding, transform, None);
         }
 
-        // Subtle monochrome "Hide" button tucked top-right of the output drawer
+        // Subtle monochrome "Copy" and "Hide" pills tucked top-right of the output drawer
+        let (cx0, cy0, cx1, cy1) = compact_copy_button_bounds(lw);
+        paint.set_color(Color::from_rgba8(
+            if ui.copied { 34 } else if ui.hovered_copy { 58 } else { 30 },
+            if ui.copied { 84 } else if ui.hovered_copy { 58 } else { 30 },
+            if ui.copied { 54 } else if ui.hovered_copy { 64 } else { 34 },
+            out_a_u8,
+        ));
+        if let Some(pill) = rounded_rect(cx0, cy0, cx1 - cx0, cy1 - cy0, 6.0) {
+            frame.fill_path(&pill, &paint, FillRule::Winding, transform, None);
+        }
+        if let Some(fb) = face_bold {
+            let copy_lbl = if ui.copied { "Copied" } else { "Copy" };
+            let copy_px = 10.2 * scale;
+            let cw = mousebot_cursor::typography::measure_text(copy_lbl, copy_px, Some(fb));
+            let cx = ((cx0 + cx1) * 0.5 * scale - cw * 0.5) as i32;
+            let cy = (((cy0 + cy1) * 0.5 + 3.4) * scale) as i32;
+            let col = if ui.copied {
+                scale_rgb((134, 239, 172), out_alpha)
+            } else if ui.hovered_copy {
+                scale_rgb((250, 250, 252), out_alpha)
+            } else {
+                scale_rgb((186, 186, 194), out_alpha)
+            };
+            draw_text(&mut frame, fb, copy_lbl, copy_px, cx, cy, col);
+        }
+
         let (hx0, hy0, hx1, hy1) = compact_hide_button_bounds(lw);
         paint.set_color(Color::from_rgba8(
             if hovered_hide { 58 } else { 30 },
@@ -1297,6 +1565,7 @@ fn paint_notch(
     hovered_stop: bool,
     hovered_hide: bool,
     stop_flashing: bool,
+    ui: NotchUiFlags,
     regular: Option<&Font>,
     bold: Option<&Font>,
 ) -> Option<Pixmap> {
@@ -1310,6 +1579,7 @@ fn paint_notch(
             hovered_stop,
             hovered_hide,
             stop_flashing,
+            ui,
             regular,
             bold,
         );
@@ -1320,12 +1590,30 @@ fn paint_notch(
     let h = (lh * scale).round().max(1.0);
     let mut frame = Pixmap::new(w as u32, h as u32)?;
 
-    // Pure borderless obsidian MacBook notch — ZERO white outline!
+    // Clean obsidian Liquid Glass HUD: crisp specular highlight + subtle dispersion rim
     let body = notch_path(w, h, (13.0 + t * 9.0) * scale)?;
     let mut paint = Paint::default();
-    paint.set_color(Color::BLACK);
-    paint.anti_alias = true;
-    frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+    if ui.solid_black {
+        paint.set_color(Color::BLACK);
+        paint.anti_alias = true;
+        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+    } else {
+        paint.set_color(Color::from_rgba8(24, 24, 26, 36));
+        paint.anti_alias = true;
+        frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
+        let rim_a = (58.0 * ui.highlights.clamp(0.0, 2.0)).clamp(0.0, 220.0).round() as u8;
+        paint.set_color(Color::from_rgba8(255, 255, 255, rim_a));
+        frame.stroke_path(
+            &body,
+            &paint,
+            &Stroke {
+                width: 1.1 * scale,
+                ..Stroke::default()
+            },
+            Transform::identity(),
+            None,
+        );
+    }
 
     let transform = Transform::from_scale(scale, scale);
 
@@ -1416,6 +1704,16 @@ fn paint_notch(
             frame.fill_path(&sq, &paint, FillRule::Winding, transform, None);
         }
     }
+    draw_notch_header_buttons(
+        &mut frame,
+        lw,
+        false,
+        stop_active,
+        scale,
+        alpha,
+        ui.hovered_prompt,
+        ui.hovered_mode,
+    );
 
     // A steady monochrome label and motion signature remain visible even before the first token.
     // Surface first-time CLI cold-start status and degraded/offline internet distinctly!
@@ -1448,11 +1746,19 @@ fn paint_notch(
     let phase = phase_owned.as_str();
     let face = bold.or(regular);
     let badge_w = 34. + mousebot_cursor::typography::measure_text(phase, 11. * scale, face) / scale;
-    let badge_x = if stop_active { lw - 43. - badge_w } else { lw - 14. - badge_w };
+    let badge_x = if stop_active { lw - 96. - badge_w } else { lw - 70. - badge_w };
     if !phase.is_empty() {
-        paint.set_color(Color::from_rgba8(239, 239, 241, alpha));
+        paint.set_color(Color::from_rgba8(255, 255, 255, (32.0 * alpha_f) as u8));
         let badge = rounded_rect(badge_x, 9.5, badge_w, 21., 7.)?;
         frame.fill_path(&badge, &paint, FillRule::Winding, transform, None);
+        paint.set_color(Color::from_rgba8(255, 255, 255, (64.0 * alpha_f) as u8));
+        frame.stroke_path(
+            &badge,
+            &paint,
+            &Stroke { width: 0.9, ..Stroke::default() },
+            transform,
+            None,
+        );
         // One restrained progress glyph, with a different cadence for action and thought.
         let turns = if rows.activity == Activity::Acting { 1.5 } else { 1. };
         let angle = rows.seconds * turns * std::f32::consts::TAU;
@@ -1461,12 +1767,12 @@ fn paint_notch(
             let x = badge_x + 12.5 + 4.2 * a.cos();
             let y = 20. + 4.2 * a.sin();
             let tick = PathBuilder::from_circle(x, y, 0.96)?;
-            paint.set_color(Color::from_rgba8(19, 19, 21, ((50 + 22 * i) as f32 * alpha_f) as u8));
+            paint.set_color(Color::from_rgba8(244, 246, 250, ((70 + 18 * i) as f32 * alpha_f) as u8));
             frame.fill_path(&tick, &paint, FillRule::Winding, transform, None);
         }
         if let Some(f) = face {
             draw_text(&mut frame, f, phase, 11. * scale, ((badge_x + 23.) * scale) as i32,
-                (24. * scale) as i32, scale_rgb((18, 18, 20), alpha_f));
+                (24. * scale) as i32, scale_rgb((244, 246, 250), alpha_f));
         }
     }
 
@@ -1905,6 +2211,7 @@ pub fn preview(path: &str) -> Result<()> {
         false,
         false,
         false,
+        NotchUiFlags::default(),
         regular,
         bold,
     )
@@ -1920,7 +2227,7 @@ pub fn preview(path: &str) -> Result<()> {
             ..rows
         };
         paint_notch(1., 0., 1.5, &levels, &sample, None, None, false, false, false,
-            regular, bold).ok_or_else(|| anyhow!("Could not paint activity"))?
+            NotchUiFlags::default(), regular, bold).ok_or_else(|| anyhow!("Could not paint activity"))?
             .save_png(format!("{}-{name}.png", path.trim_end_matches(".png")))?;
     }
 
@@ -2034,7 +2341,7 @@ pub fn preview(path: &str) -> Result<()> {
         ),
     ];
     for (suffix, sample, eh) in compact_samples {
-        paint_notch(1.0, eh, 1.5, &levels, &sample, None, None, false, false, false, regular, bold)
+        paint_notch(1.0, eh, 1.5, &levels, &sample, None, None, false, false, false, NotchUiFlags::default(), regular, bold)
             .ok_or_else(|| anyhow!("Could not paint {suffix}"))?
             .save_png(format!("{stem}-{suffix}.png"))?;
     }
@@ -2057,6 +2364,7 @@ pub fn preview(path: &str) -> Result<()> {
         false,
         false,
         false,
+        NotchUiFlags::default(),
         regular,
         bold,
     )

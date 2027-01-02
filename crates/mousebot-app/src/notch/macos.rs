@@ -14,6 +14,14 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 
 pub(super) use mousebot_cursor::panel::escape_down;
 
+pub(super) fn open_quick_prompt(_hwnd: Window) {}
+
+pub fn open_quick_prompt_window() {}
+
+pub fn rebind_quick_prompt(_previous: &str, _requested: &str) -> Result<()> {
+    Ok(())
+}
+
 const FRAME: Duration = Duration::from_millis(16);
 /// Re-centers the notch after a display change.
 const IDLE_CHECK: Duration = Duration::from_millis(1500);
@@ -235,7 +243,13 @@ pub(super) fn hide(_: Window) {
     });
 }
 
-pub(super) fn present(_: Window, frame: &Pixmap, scale: f32) {
+pub(super) fn present(
+    _: Window,
+    frame: &Pixmap,
+    scale: f32,
+    _glass: mousebot_core::NotchGlassConfig,
+    _solid_black: bool,
+) {
     let scale = scale.max(1.0);
     if NEXT_FRAME.lock().replace((frame.clone(), scale)).is_some() {
         return; // The main thread has yet to draw the frame this one replaces.

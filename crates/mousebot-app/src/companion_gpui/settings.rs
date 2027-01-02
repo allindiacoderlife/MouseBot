@@ -1,5 +1,5 @@
 use gpui_liquid_glass::{
-    ActionButton, ButtonStyle, Choice, Palette, Picker, Switch, Tabs,
+    ActionButton, ButtonStyle, Choice, Palette, Picker, Slider, Switch, Tabs,
     components::{bold, col, gap, row, text},
     gpui::{
         component::input::Input,
@@ -673,6 +673,169 @@ fn render_controls_page(
                     )
                     .child(notch_tabs),
             )
+            .child({
+                let ns = s.cfg_snapshot.notch_scale.clamp(0.75, 1.50);
+                let frac = ((ns - 0.75) / 0.75).clamp(0.0, 1.0);
+                let pct = (ns * 100.0).round() as i32;
+                row()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        col()
+                            .flex_1()
+                            .gap(px(2.))
+                            .child(bold("Notch size", 13., p.ink))
+                            .child(text(
+                                format!("Scale the Dynamic Notch from 75% to 150% ({pct}%)."),
+                                11.5,
+                                p.faint,
+                            )),
+                    )
+                    .child(
+                        Slider::new(
+                            "notch-size-slider",
+                            format!("{pct}%"),
+                            frac,
+                            cx.listener(|this, &v: &f32, _, cx| {
+                                let next = (0.75 + v.clamp(0.0, 1.0) * 0.75).clamp(0.75, 1.50);
+                                this.cfg_snapshot.notch_scale = next;
+                                this.commit_config(true, cx);
+                                crate::notch::wake();
+                            }),
+                        )
+                        .width(200.)
+                        .step(0.05),
+                    )
+            })
+            .child({
+                let g = s.cfg_snapshot.notch_glass;
+                let mut rows = col().w_full().gap(px(8.)).pt(px(4.)).child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            col()
+                                .flex_1()
+                                .gap(px(2.))
+                                .child(bold("Notch glass (Dev)", 13., p.ink))
+                                .child(text(
+                                    "Live optics tuning for the Dynamic Notch & GPUI Liquid Glass.",
+                                    11.5,
+                                    p.faint,
+                                )),
+                        )
+                        .child(
+                            ActionButton::new(
+                                "notch-glass-reset",
+                                "Reset optics",
+                                cx.listener(|this, _, _, cx| {
+                                    this.cfg_snapshot.notch_glass =
+                                        mousebot_core::NotchGlassConfig::default();
+                                    this.commit_config(true, cx);
+                                    crate::notch::wake();
+                                }),
+                            )
+                            .style(ButtonStyle::Gray),
+                        ),
+                );
+                for (id, label, val, max_val, field_idx) in [
+                    ("ng-refraction", "Refraction", g.refraction, 2.0f32, 0u8),
+                    ("ng-blur", "Blur", g.blur, 10.0f32, 1u8),
+                    ("ng-highlights", "Highlights", g.highlights, 2.0f32, 2u8),
+                    ("ng-dispersion", "Dispersion", g.dispersion, 2.0f32, 3u8),
+                ] {
+                    let frac = (val / max_val).clamp(0.0, 1.0);
+                    rows = rows.child(
+                        row()
+                            .w_full()
+                            .justify_between()
+                            .items_center()
+                            .child(text(format!("{label}: {val:.2}"), 12., p.muted))
+                            .child(
+                                Slider::new(
+                                    id,
+                                    format!("{val:.2}"),
+                                    frac,
+                                    cx.listener(move |this, &v: &f32, _, cx| {
+                                        let next = (v.clamp(0.0, 1.0) * max_val * 100.0).round()
+                                            / 100.0;
+                                        match field_idx {
+                                            0 => this.cfg_snapshot.notch_glass.refraction = next,
+                                            1 => this.cfg_snapshot.notch_glass.blur = next,
+                                            2 => this.cfg_snapshot.notch_glass.highlights = next,
+                                            _ => this.cfg_snapshot.notch_glass.dispersion = next,
+                                        }
+                                        let ng = this.cfg_snapshot.notch_glass;
+                                        gpui_liquid_glass::Tuning {
+                                            optics: gpui_liquid_glass::Optics {
+                                                refraction: ng.refraction,
+                                                blur: ng.blur,
+                                                highlights: ng.highlights,
+                                                dispersion: ng.dispersion,
+                                            },
+                                            dynamics: gpui_liquid_glass::Dynamics {
+                                                stiffness: 1.00,
+                                                damping: 1.00,
+                                            },
+                                        }
+                                        .apply(cx);
+                                        this.commit_config(true, cx);
+                                        crate::notch::wake();
+                                    }),
+                                )
+                                .width(200.)
+                                .step(0.05),
+                            ),
+                    );
+                }
+                rows
+            })
+            .child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        col()
+                            .flex_1()
+                            .gap(px(2.))
+                            .child(bold("Quick Prompt pill", 13., p.ink))
+                            .child(text(
+                                format!(
+                                    "Press {} (or click Prompt) to open. Drag the glass pill anywhere to set its position manually.",
+                                    s.cfg_snapshot.hotkeys.quick_prompt
+                                ),
+                                11.5,
+                                p.faint,
+                            )),
+                    )
+                    .children(s.cfg_snapshot.quick_prompt_pos.map(|(qx, qy)| {
+                        ActionButton::new(
+                            "reset-quick-prompt-pos",
+                            format!("Reset ({qx}, {qy})"),
+                            cx.listener(|this, _, _, cx| {
+                                this.cfg_snapshot.quick_prompt_pos = None;
+                                this.commit_config(true, cx);
+                            }),
+                        )
+                        .style(ButtonStyle::Gray)
+                    })),
+            )
+            .child(toggle_row(
+                "sw-notch-black",
+                "Solid black notch",
+                "Use a pure obsidian black Dynamic Notch instead of transparent glass.",
+                s.cfg_snapshot.notch_black,
+                |this, _, _, cx| {
+                    this.cfg_snapshot.notch_black = !this.cfg_snapshot.notch_black;
+                    this.commit_config(true, cx);
+                    crate::notch::wake();
+                },
+                p,
+                cx,
+            ))
             .child(toggle_row(
                 "sw-hide-notch",
                 "Hide notch",
@@ -903,14 +1066,16 @@ fn render_controls_page(
                     .child(
                         ActionButton::new(
                             "btn-record-hk",
-                            if s.recording_hotkey {
+                            if s.recording_hotkey == Some(super::HotkeyTarget::Mic) {
                                 "Cancel"
                             } else {
                                 "Record shortcut"
                             },
-                            cx.listener(|this, _, _, cx| this.start_recording_hotkey(cx)),
+                            cx.listener(|this, _, _, cx| {
+                                this.start_recording_hotkey(super::HotkeyTarget::Mic, cx)
+                            }),
                         )
-                        .style(if s.recording_hotkey {
+                        .style(if s.recording_hotkey == Some(super::HotkeyTarget::Mic) {
                             ButtonStyle::Filled
                         } else {
                             ButtonStyle::Gray

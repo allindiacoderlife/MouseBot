@@ -184,6 +184,10 @@ fn default_lens_hotkey() -> String {
     "Alt+Shift+L".to_string()
 }
 
+fn default_prompt_hotkey() -> String {
+    "Alt+Shift+P".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HotkeyConfig {
     /// Default: "Alt+Shift+Space" (non-conflicting with Handy's Alt+Space & Ctrl+Shift+Space)
@@ -193,6 +197,9 @@ pub struct HotkeyConfig {
     /// Hold-to-select Dive Lens visual selection hotkey (default: "Alt+Shift+L")
     #[serde(default = "default_lens_hotkey")]
     pub dive_lens: String,
+    /// Open floating Liquid Glass Quick Prompt pill (default: "Alt+Shift+P")
+    #[serde(default = "default_prompt_hotkey")]
+    pub quick_prompt: String,
 }
 
 impl Default for HotkeyConfig {
@@ -201,12 +208,48 @@ impl Default for HotkeyConfig {
             toggle_notch: "Alt+Shift+Space".to_string(),
             emergency_stop: "Escape".to_string(),
             dive_lens: default_lens_hotkey(),
+            quick_prompt: default_prompt_hotkey(),
         }
     }
 }
 
 fn default_false() -> bool {
     false
+}
+
+fn default_notch_scale() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NotchGlassConfig {
+    #[serde(default = "default_one")]
+    pub refraction: f32,
+    #[serde(default = "default_blur")]
+    pub blur: f32,
+    #[serde(default = "default_one")]
+    pub highlights: f32,
+    #[serde(default = "default_one")]
+    pub dispersion: f32,
+}
+
+fn default_one() -> f32 {
+    1.0
+}
+
+fn default_blur() -> f32 {
+    3.0
+}
+
+impl Default for NotchGlassConfig {
+    fn default() -> Self {
+        Self {
+            refraction: 1.0,
+            blur: 3.0,
+            highlights: 1.0,
+            dispersion: 1.0,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -637,6 +680,18 @@ pub struct AppConfig {
     /// Dynamic Notch presentation style (`compact` animated pill or `detailed` 4-row HUD)
     #[serde(default)]
     pub notch_mode: NotchMode,
+    /// User-configurable Dynamic Notch scale factor (`0.75..=1.50`, default `1.0`)
+    #[serde(default = "default_notch_scale")]
+    pub notch_scale: f32,
+    /// Dev-mode Dynamic Notch glass optics (`refraction`, `blur`, `highlights`, `dispersion`)
+    #[serde(default)]
+    pub notch_glass: NotchGlassConfig,
+    /// Use a solid obsidian black Dynamic Notch instead of transparent frosted glass
+    #[serde(default)]
+    pub notch_black: bool,
+    /// Optional manually dragged `(x, y)` screen coordinates for the Quick Prompt pill
+    #[serde(default)]
+    pub quick_prompt_pos: Option<(i32, i32)>,
     /// Keep the notch off screen. Shortcuts, the tray icon and Esc keep working.
     #[serde(default)]
     pub hide_notch: bool,
@@ -683,6 +738,10 @@ impl Default for AppConfig {
             readiness_ttl_secs: default_readiness_ttl_secs(),
             network_health_monitoring: true,
             notch_mode: NotchMode::Compact,
+            notch_scale: 1.0,
+            notch_glass: NotchGlassConfig::default(),
+            notch_black: false,
+            quick_prompt_pos: None,
             hide_notch: false,
             close_to_tray: true,
             launch_at_startup: false,

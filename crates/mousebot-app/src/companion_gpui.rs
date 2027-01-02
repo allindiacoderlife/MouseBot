@@ -34,6 +34,12 @@ use crate::companion::{ActiveTab, AppDeps, SpeechModel, list_input_devices, welc
 
 type UiTask = Box<dyn FnOnce(&mut GpuiCompanion, &mut Context<GpuiCompanion>) + Send>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum HotkeyTarget {
+    Mic,
+    Prompt,
+}
+
 pub(crate) struct GpuiCompanion {
     pub(super) deps: Arc<AppDeps>,
     pub(super) ui_tx: tokio::sync::mpsc::UnboundedSender<UiTask>,
@@ -81,7 +87,7 @@ pub(crate) struct GpuiCompanion {
     pub(super) toast: Notice,
     pub(super) cli_startup: Option<String>,
     pub(super) active_lens_label: Option<String>,
-    pub(super) recording_hotkey: bool,
+    pub(super) recording_hotkey: Option<HotkeyTarget>,
     pub(super) hotkey_error: Option<String>,
     pub(super) byok_testing: bool,
     pub(super) byok_test_status: Option<(bool, String)>,
@@ -108,6 +114,19 @@ pub fn run(deps: Arc<AppDeps>) {
     };
     gpui_liquid_glass::run_with_config("MouseBot", Settings::default(), config, move |w, cx| {
         appearance::set_mode(Mode::Dark, w, cx);
+        gpui_liquid_glass::Tuning {
+            optics: gpui_liquid_glass::Optics {
+                refraction: 1.00,
+                blur: 3.00,
+                highlights: 1.00,
+                dispersion: 1.00,
+            },
+            dynamics: gpui_liquid_glass::Dynamics {
+                stiffness: 1.00,
+                damping: 1.00,
+            },
+        }
+        .apply(cx);
         GpuiCompanion::new(deps, w, cx)
     });
 }
@@ -365,7 +384,7 @@ impl GpuiCompanion {
             discovery_version: 0,
             toast: Notice::default(),
             active_lens_label: None,
-            recording_hotkey: false,
+            recording_hotkey: None,
             hotkey_error: None,
             byok_testing: false,
             byok_test_status: None,
@@ -894,19 +913,23 @@ impl GpuiCompanion {
         cx.notify();
     }
 
-    pub(super) fn start_recording_hotkey(&mut self, cx: &mut Context<Self>) {
-        self.recording_hotkey = !self.recording_hotkey;
+    pub(super) fn start_recording_hotkey(&mut self, target: HotkeyTarget, cx: &mut Context<Self>) {
+        self.recording_hotkey = if self.recording_hotkey == Some(target) {
+            None
+        } else {
+            Some(target)
+        };
         self.hotkey_error = None;
         cx.notify();
     }
 
     fn handle_key_down(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.recording_hotkey {
+        let Some(target) = self.recording_hotkey else {
             return;
-        }
+        };
         let key_str = e.keystroke.key.as_str();
         if key_str == "escape" {
-            self.recording_hotkey = false;
+            self.recording_hotkey = None;
             self.hotkey_error = None;
             w.prevent_default();
             cx.stop_propagation();
@@ -933,10 +956,21 @@ impl GpuiCompanion {
         }
         let key_up = key_str.to_uppercase();
         let combo = format!("{}+{}", parts.join("+"), key_up);
-        match crate::notch::rebind(&self.cfg_snapshot.hotkeys.toggle_notch, &combo) {
+        let res = match target {
+            HotkeyTarget::Mic => {
+                crate::notch::rebind(&self.cfg_snapshot.hotkeys.toggle_notch, &combo)
+            }
+            HotkeyTarget::Prompt => {
+                crate::notch::rebind_quick_prompt(&self.cfg_snapshot.hotkeys.quick_prompt, &combo)
+            }
+        };
+        match res {
             Ok(()) => {
-                self.cfg_snapshot.hotkeys.toggle_notch = combo;
-                self.recording_hotkey = false;
+                match target {
+                    HotkeyTarget::Mic => self.cfg_snapshot.hotkeys.toggle_notch = combo,
+                    HotkeyTarget::Prompt => self.cfg_snapshot.hotkeys.quick_prompt = combo,
+                }
+                self.recording_hotkey = None;
                 self.hotkey_error = None;
                 self.commit_config(false, cx);
             }
@@ -987,6 +1021,14 @@ impl Render for GpuiCompanion {
                         } else {
                             ButtonStyle::Plain
                         }),
+                    )
+                    .child(
+                        ActionButton::new(
+                            "glass-prompt",
+                            "Prompt",
+                            cx.listener(|_, _, _, _| crate::notch::open_quick_prompt_window()),
+                        )
+                        .style(ButtonStyle::Plain),
                     )
                     .child(
                         ActionButton::new(
